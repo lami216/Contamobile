@@ -124,7 +124,6 @@ Object.assign(translations,{'اسم الحساب مطلوب':'Le nom du compte e
 Object.assign(translations,{'بيانات حفظ المسودة غير صالحة':'Les données de sauvegarde du brouillon sont invalides.','تعذّر إنهاء المسودة بأمان':'Impossible de terminer le brouillon en toute sécurité.'});
 
 Object.assign(translations,{
- 'رصيد بداية':'Solde initial',
  'تصحيح رصيد البداية':'Correction du solde initial',
  'تصحيح رصيد سابق':'Correction d’un ancien solde',
  'يمكن تعديل أو إلغاء آخر تصحيح رصيد بداية فقط':'Seule la dernière correction du solde initial peut être modifiée ou annulée.',
@@ -133,10 +132,6 @@ Object.assign(translations,{
  'المدفوعات التشغيلية':'Décaissements d’exploitation',
  'صافي التدفق التشغيلي':'Flux net d’exploitation',
  'صافي تغير الأرصدة خلال الفترة':'Variation nette des soldes',
- 'استلام من الطرف':'Encaissement d’un tiers',
- 'دفع للطرف':'Versement à un tiers',
- 'تحويل داخل':'Virement entrant',
- 'تحويل خارج':'Virement sortant',
  'عرض المبيعات':'Présentation des ventes',
  'حسب الفاتورة':'Par facture',
  'حسب المنتج':'Par produit',
