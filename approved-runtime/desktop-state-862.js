@@ -10,6 +10,8 @@ import {validatePartyOpeningState} from './party-opening-domain.js';
 import {upgradeState,validateFeatureState} from './upgrade-state.js';
 import {BUSINESS_INTERCHANGE_FORMAT,readBusinessInterchange} from './business-interchange.js';
 import {historicalSettlementProjection} from './historical-settlement.js';
+import {accountingDisplayFields, assertAccountingDateSnapshot} from './operation-dates.js';
+import {validateDesktopVoucherNumbers} from './voucher-numbers.js';
 
 const clone=value=>structuredClone(value),own=(value,key)=>Object.hasOwn(value,key);
 const fail=message=>{throw Error(message+'؛ لم تتغير بيانات الهاتف')};
@@ -57,6 +59,7 @@ export function desktopToMobileState(raw){
  const c=plain(clone(raw.collections));
  for(const name of ['products','parties','warehouses','documents','paymentAccounts','financialMovements'])if(!Array.isArray(c[name])||c[name].length>100000)fail('جزء النسخة '+name+' ناقص أو غير صالح');
  for(const name of ['productCategories','expenseCategories','employees','stockMovements','auditEvents','accountTransfers','appSettings','counters','importMappings','recurringExpenses']){if(c[name]===undefined)c[name]=[];if(!Array.isArray(c[name])||c[name].length>1000000)fail('جزء النسخة '+name+' غير صالح')}
+ validateDesktopVoucherNumbers(c.documents,c.financialMovements);
  // Validate new audited openings against untouched canonical source fields before
  // generic legacy defaults can fill missing revisions, numbers, dates or notes.
  if(c.documents.some(row=>row.kind==='employee-opening'))validatePayrollSnapshot(c.employees,c.documents,c.financialMovements,c.auditEvents);
@@ -104,7 +107,11 @@ export function desktopToMobileState(raw){
   if(row.kind==='employee-opening'&&(!['posted','voided'].includes(row.status)||!Number.isFinite(row.total)||row.total<=0||!['payable','receivable'].includes(row.employeeOpeningDirection)||row.paymentMethod!=null||row.cashAmount!==0||row.paidTotal!==0||row.dueTotal!==0||!Array.isArray(row.lines)||row.lines.length))fail('مستند رصيد بداية العامل غير صالح');
   // Closure evidence is noncash source data, not a zero-filled payment fallback.
   if(row.kind==='employee-closure'&&(row.status!=='posted'||row.revision!==0||!Number.isFinite(row.total)||row.total<=0||row.paymentMethod!=null||row.cashAmount!==0||row.paidTotal!==0||row.dueTotal!==0||!Array.isArray(row.lines)||row.lines.length))fail('مستند إقفال العامل غير صالح');
-  const occurredAt=dateText(row.occurredAt,raw.createdAt),date=(row.businessDate||occurredAt).slice(0,10);dateText(date);
+  // Check the raw source before any legacy fallback can fill an absent clock.
+  const chosen=accountingDisplayFields(row);
+  const occurredAt=dateText(row.occurredAt,raw.createdAt);
+  const oldDate=row.businessDate||occurredAt;
+  const date=chosen.date??oldDate.slice(0,10);dateText(date);
   const amount=numeric(row.total,'مجموع المستند',{fallback:0,nonnegative:true}),paid=numeric(row.paidTotal??row.cashAmount,'المدفوع',{fallback:0,nonnegative:true}),due=numeric(row.dueTotal,'الباقي',{fallback:0,nonnegative:true});
   const movements=financialByDocument.get(key(row.id))||[],effective=movements.filter(m=>m.status!=='reversed'&&m.isReversal!==true),outgoing=effective.find(m=>m.direction==='out')||effective[0];
   const method=row.fromAccountId??row.paymentMethod??outgoing?.paymentMethod??outgoing?.accountId;
@@ -179,6 +186,7 @@ export function desktopToMobileState(raw){
    record.account=kind==='employee-payment'?account:null;
    if(kind==='employee-closure'){record.importReadOnly=true;record.importReadOnlyReason='employee-closure';}
   }
+  Object.assign(record,chosen);
   return record;
  }
  state.records=c.documents.map(row=>convertDocument(row,reference(ids.documents,row.id,'المستند')));
@@ -194,6 +202,7 @@ export function desktopToMobileState(raw){
   const record={...clone(movement),id:++nextRecordId,canonicalId:'movement:'+movement.id,desktopId:'movement:'+movement.id,desktopMovementId:movement.id,desktop:clone(movement),number:documentNumber(movement),kind:direction==='in'?'deposit':'withdraw',title:movement.type==='opening-balance-correction'?'تصحيح رصيد البداية':movement.type==='opening-balance'?'رصيد البداية':direction==='in'?'إيداع':'سحب',subtitle:typeof movement.note==='string'?movement.note:'',...(own(movement,'note')?{note:clone(movement.note)}:{}),date:occurredAt.slice(0,10),time:occurredAt.slice(11,16),occurredAt,total:amount,paid:amount,due:0,account,party:null,warehouse:null,lines:[],revisions:[],revision:revision(movement.revision),status:movement.status==='reversed'?'voided':'posted',voided:movement.status==='reversed',importReadOnly:true,importReadOnlyReason:'financial-movement-source'};
   if(movement.type==='opening-balance-correction')Object.assign(record,{openingAccountCorrection:true,openingBalanceBefore:numeric(movement.openingBalanceBefore,'رصيد البداية السابق'),openingBalanceAfter:numeric(movement.openingBalanceAfter,'رصيد البداية الجديد')});
   if(movement.type==='opening-balance')record.openingAccountInitial=true;
+  Object.assign(record,accountingDisplayFields(movement));
   state.records.push(record);
  }
  for(const transfer of c.accountTransfers){
@@ -203,10 +212,16 @@ export function desktopToMobileState(raw){
  }
  const recordIds=new Map(state.records.map(record=>[key(record.desktopId),record.id]));
  for(const record of state.records){if(record.desktopDocumentId!=null)recordIds.set(key(record.desktopDocumentId),record.id);if(record.desktopMovementId!=null){recordIds.set(key(record.desktopMovementId),record.id);if(record.desktop.documentId!=null&&!recordIds.has(key(record.desktop.documentId)))recordIds.set(key(record.desktop.documentId),record.id)}}
- const mapMovement=movement=>({...clone(movement),desktop:clone(movement),paymentMethod:movement.paymentMethod==null?null:String(reference(accountIds,movement.paymentMethod,'حساب الحركة المالية')),accountId:movement.accountId==null?undefined:String(reference(accountIds,movement.accountId,'حساب الحركة المالية')),partyId:movement.partyId==null?null:reference(ids.parties,movement.partyId,'طرف الحركة المالية'),documentId:recordIds.has(key(movement.documentId))?String(recordIds.get(key(movement.documentId))):movement.documentId});
+ const mapMovement=movement=>{
+  assertAccountingDateSnapshot(movement);
+  return {...clone(movement),desktop:clone(movement),paymentMethod:movement.paymentMethod==null?null:String(reference(accountIds,movement.paymentMethod,'حساب الحركة المالية')),accountId:movement.accountId==null?undefined:String(reference(accountIds,movement.accountId,'حساب الحركة المالية')),partyId:movement.partyId==null?null:reference(ids.parties,movement.partyId,'طرف الحركة المالية'),documentId:recordIds.has(key(movement.documentId))?String(recordIds.get(key(movement.documentId))):movement.documentId};
+ };
  state.financialMovements=c.financialMovements.map(mapMovement);
  state.payrollFinancialMovements=c.financialMovements.filter(movement=>String(movement.type).startsWith('employee-payment')).map(movement=>({...mapMovement(movement),documentId:movement.documentId}));
- state.stockEvents=c.stockMovements.map(movement=>({...clone(movement),desktop:clone(movement),productId:String(reference(ids.products,movement.productId,'منتج حركة المخزون')),warehouseId:reference(warehouseIds,movement.warehouseId,'مخزن الحركة'),documentId:recordIds.has(key(movement.documentId))?String(recordIds.get(key(movement.documentId))):movement.documentId,quantityDelta:numeric(movement.quantityDelta,'كمية حركة المخزون'),at:movement.occurredAt??movement.at}));
+ state.stockEvents=c.stockMovements.map(movement=>{
+  assertAccountingDateSnapshot(movement);
+  return {...clone(movement),desktop:clone(movement),productId:String(reference(ids.products,movement.productId,'منتج حركة المخزون')),warehouseId:reference(warehouseIds,movement.warehouseId,'مخزن الحركة'),documentId:recordIds.has(key(movement.documentId))?String(recordIds.get(key(movement.documentId))):movement.documentId,quantityDelta:numeric(movement.quantityDelta,'كمية حركة المخزون'),at:movement.occurredAt??movement.at};
+ });
  state.auditEvents=c.auditEvents.map(event=>({...clone(event),desktop:clone(event),entityId:recordIds.has(key(event.entityId))?String(recordIds.get(key(event.entityId))):event.entityId}));
  // Payroll audit identities are canonical employee/document strings; preserve those unchanged.
  for(const event of state.auditEvents)if(String(event.action).startsWith('payroll.'))event.entityId=event.desktop.entityId;

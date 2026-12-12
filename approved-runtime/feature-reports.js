@@ -1,5 +1,5 @@
 import {statementNote} from './movement-statement.js';
-import {reportDataset,reportOutputModel,reportWorkbookData,reportTitles} from './report-data.js';
+import {reportDataset,reportOutputModel,reportWorkbookData,reportTitles,financialReportTypeLabels,onAccountFilter} from './report-data.js';
 import {canReadRecord,canReadReportSource} from './business-identity.js';
 import {currencyCode} from './upgrade-state.js';
 import {reportPdf,reportModel,invoicePdfModel} from './report-output.js';
@@ -14,10 +14,11 @@ export function installReportFeatures(api){
  const resetLinks=()=>{linkedReportIds=new Set();linkedActor=api.actor?.id;linkedView=view;linkedModal=modal};
  const reportAction=row=>{if(!String(row.action||'').startsWith('invoice:'))return row.action;const id=Number(row.action.split(':')[1]),record=S.records.find(r=>r.id===id);if(!canReadReportSource(S,record,api.can))return undefined;linkedReportIds.add(id);return 'site:feature:report-document:'+id};
  const periodFilter=()=>({allTime:period==='all',from:period==='today'?api.today():dateFrom,to:period==='today'?api.today():dateTo});
- const filters=()=>{const f={...scoped[reportType]};for(const [key,list]of [['categoryId',S.categories||[]],['productId',S.products],['partyId',S.parties],['accountId',S.accounts]])if(f[key]&&!(key==='partyId'&&f.partyType==='employee'?(S.employees||[]).filter(e=>e.isDeleted!==true||String(e.id)===String(f.partyId)):list).some(x=>String(x.id)===String(f[key])))f[key]='';return {...f,...periodFilter(),type:reportType}};
+ const reportAccounts=()=>reportType==='sales'?[...S.accounts,{id:onAccountFilter,name:'على الحساب'}]:S.accounts;
+ const filters=()=>{const f={...scoped[reportType]};for(const [key,list]of [['categoryId',S.categories||[]],['productId',S.products],['partyId',S.parties],['accountId',reportAccounts()]])if(f[key]&&!(key==='partyId'&&f.partyType==='employee'?(S.employees||[]).filter(e=>e.isDeleted!==true||String(e.id)===String(f.partyId)):list).some(x=>String(x.id)===String(f[key])))f[key]='';return {...f,...periodFilter(),type:reportType}};
  const dataset=()=>reportDataset(S,filters());
  const active=()=>Object.values(scoped[reportType]||{}).some(v=>v!==''&&v!==null&&v!==false);
- // Desktop2327 conta-app:1993–2000 exposes signed profit components using
+ // Desktop exposes signed profit components using
  // the exact committed period; these projections never change business rows.
  const profitComponents=(data,key)=>{
   if(!['netProfit','ownerAvailable'].includes(key))return [];
@@ -26,14 +27,15 @@ export function installReportFeatures(api){
   const component=(key,label,rows,field,sign=1,known=true)=>({key,label,value:known?sign*sum(rows,field):null,total:known?sum(rows,field):null,rows:rows.map(row=>({...row,contribution:row[field]}))});
   const result=[component('sales','صافي المبيعات',sales,'total'),component('cost','تكلفة المبيعات',sales,'cost',-1,data.costKnown!==false)];
   if(key==='netProfit')result.push(component('expenses','المصاريف',expenses,'total',-1));
-  else result.push(component('otherExpenses','المصاريف الأخرى',expenses.filter(r=>!r.recognizedWage),'total',-1),component('workersExpense','مصروف أجور العمال',expenses.filter(r=>r.recognizedWage),'total',-1),{key:'workersReserve',label:'تغير حقوق العمال خلال الفترة',value:-Number(data.payroll?.workersReserveChange||0),static:true});
+  else result.push(component('otherExpenses','المصاريف الأخرى',expenses.filter(r=>!r.recognizedWage),'total',-1),
+   component('workersAccrued','أجور العمال المستحقة في الفترة',data.wageAccrualRows||[],'total',-1));
   return result;
  };
  const componentRows=data=>profitComponents(data,data.metrics[openedMetric]?.key).map(c=>{const value=c.value===null?'<b class="metric-count">'+esc(translateText('غير مؤكد'))+'</b>':money(c.value===0?0:c.value,'xs',c.value<0?'negative':''),attributes=`class="report-trace-component" data-report-component="${c.key}" data-value="${c.value===null?'':esc(c.value)}" data-value-known="${c.value!==null}"`;return c.static?`<div ${attributes}><span>${esc(c.label)}</span>${value}</div>`:`<button type="button" ${attributes} data-action="site:feature:report-component:${c.key}"><span>${esc(c.label)}</span>${value}${icon('arrow')}</button>`;}).join('');
  function table(data,sourceRows=data.rows){
-  const keys=data.currentStock?['product','quantity','value']:data.trace?['date','party','contribution']:data.type==='party-ledger'?['date','number','change','balance']:data.type==='stock'?['product','kind','number','delta','after']:data.type==='financial'?['account','date','incoming','outgoing','balance']:data.type==='product-sales'?['product','quantity','total','profit']:data.type==='debts'?['party','receivable','payable']:['date','party','total','due'];
+  const keys=data.currentStock?['product','quantity','value']:data.trace?['date','party','contribution']:data.salesByProduct?['product','quantity','total']:data.type==='party-ledger'?['date','number','change','balance']:data.type==='stock'?['product','kind','number','delta','after']:data.type==='financial'?['account','date','incoming','outgoing','balance']:data.type==='product-sales'?['product','quantity','total','profit']:data.type==='debts'?['party','receivable','payable']:['date','party','total','due'];
   const cols=keys.map(k=>data.columns.find(c=>c.key===k)).filter(Boolean),cell=(row,c)=>row[c.key]===null?esc(translateText('غير مؤكد')):c.format==='money'?money(row[c.key],'xs',row[c.key]<0?'negative':''):c.key==='kind'?esc(documentLabels[row[c.key]]||row[c.key]):esc(row[c.key]??'—');
-  return reportSourceTable31(data.title,cols.map(c=>c.label),sourceRows,row=>({action:reportAction(row),cells:cols.map(c=>cell(row,c)+(c.key==='number'&&row.kind?`<small>${esc(documentLabels[row.kind]||row.kind)}</small>`:'')+((data.type==='financial'&&c.key==='account'||data.type==='party-ledger'&&c.key==='number')&&statementNote(row)?`<small data-movement-statement data-user-content dir="auto" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere">${esc(statementNote(row))}</small>`:''))})).replace('report-source-table','report-source-table feature-report-table');
+  return reportSourceTable31(data.title,cols.map(c=>c.label),sourceRows,row=>({action:reportAction(row),cells:cols.map(c=>cell(row,c)+(data.type==='financial'&&c.key==='account'&&row.kindLabel?`<small>${esc(row.kindLabel)}</small>`:'')+(c.key==='number'&&row.kind?`<small>${esc(documentLabels[row.kind]||row.kind)}</small>`:'')+((data.type==='financial'&&c.key==='account'||data.type==='party-ledger'&&c.key==='number')&&statementNote(row)?`<small data-movement-statement data-user-content dir="auto" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere">${esc(statementNote(row))}</small>`:''))})).replace('report-source-table','report-source-table feature-report-table');
  }
  const originalSourceInfo=sourceInfo;
  sourceInfo=function(key){
@@ -49,12 +51,13 @@ export function installReportFeatures(api){
  const filterButton=()=>`<button class="feature-filter-button" type="button" data-action="site:feature:report-filters">${icon('settings')}تصفية التقرير${active()?'<span class="dot"></span>':''}</button>`;
  reports=function(){
   if(!Object.hasOwn(browseReports,reportType))reportType='overview';
-  resetLinks();const data=dataset();return `${(data.warnings||[]).map(w=>`<p class="notice">${esc(w)}</p>`).join('')}<div class="browse-toolbar">${browseButton('report',browseReports[reportType],'نوع التقرير')}${browseButton('period',browsePeriod(),'الفترة')}${filterButton()}</div>${data.party?`<div class="feature-scope"><strong data-user-content>${esc(data.party.name)}</strong><small>${period==='all'?'كل الفترة':esc(filters().from+' — '+filters().to)}</small></div>`:''}${data.needsParty?`<div class="empty"><h3>اختر الحساب</h3><p>اختر عميلًا أو موردًا لعرض كشف حسابه.</p><button class="primary" data-action="site:feature:report-filters">اختيار الحساب</button></div>`:`${section('ملخص الفترة')}<div class="metric-grid report-metrics-31">${data.metrics.map((m,i)=>`<button class="metric-card inline-metric" data-action="site:feature:report-metric:${i}"><strong>${esc(m.label)}</strong>${m.value===null?'<b class="metric-count">'+esc(translateText('غير مؤكد'))+'</b>':m.format==='money'?money(m.value,'sm'): `<b class="metric-count">${formatNumber(m.value)}</b>`}</button>`).join('')}</div>${section('تفاصيل التقرير')}${table(data)}`}`;
+  resetLinks();const data=dataset();return `${(data.warnings||[]).map(w=>`<p class="notice">${esc(w)}</p>`).join('')}<div class="browse-toolbar">${browseButton('report',browseReports[reportType],'نوع التقرير')}${browseButton('period',browsePeriod(),'الفترة')}${filterButton()}</div>${data.party?`<div class="feature-scope"><strong data-user-content>${esc(data.party.name)}</strong><small>${period==='all'?'كل الفترة':esc(filters().from+' — '+filters().to)}</small></div>`:''}${data.needsParty?`<div class="empty"><h3>اختر الحساب</h3><p>اختر عميلًا أو موردًا لعرض كشف حسابه.</p><button class="primary" data-action="site:feature:report-filters">اختيار الحساب</button></div>`:`${section('ملخص الفترة')}<div class="metric-grid report-metrics-31">${data.metrics.map((m,i)=>m.auditOnly?'':`<button class="metric-card inline-metric" data-action="site:feature:report-metric:${i}"><strong>${esc(m.label)}</strong>${m.value===null?'<b class="metric-count">'+esc(translateText('غير مؤكد'))+'</b>':m.format==='money'?money(m.value,'sm'): `<b class="metric-count">${formatNumber(m.value)}</b>`}</button>`).join('')}</div>${section('تفاصيل التقرير')}${table(data)}`}`;
  };
  function fields(){
   const f=filters(),opt=(name,list,value,placeholder)=>field(name,`<select name="${value}"><option value="">${placeholder}</option>${list.map(x=>`<option value="${x.id}" ${String(x.id)===String(f[value])?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`);
   let html='';if(['sales','purchases','product-sales','stock','profit'].includes(reportType)){html+=opt('الفئة',S.categories||[],'categoryId','كل الفئات');html+=opt('المنتج',S.products.filter(p=>!f.categoryId||p.categoryId===Number(f.categoryId)),'productId','كل المنتجات');}
-  if(['sales','purchases','expenses','financial'].includes(reportType))html+=opt('وسيلة الدفع',S.accounts,'accountId','كل وسائل الدفع');
+  if(['sales','purchases','expenses','financial'].includes(reportType))html+=opt('وسيلة الدفع',reportAccounts(),'accountId','كل وسائل الدفع');
+  if(reportType==='sales')html+=opt('عرض المبيعات',[{id:'product',name:'حسب المنتج'}],'groupBy','حسب الفاتورة');
   if(['stock','sales','purchases'].includes(reportType))html+=field('المخزن',`<select name="warehouse"><option value="">كل المخازن</option>${S.warehouses.map(w=>`<option ${w===f.warehouse?'selected':''}>${esc(w)}</option>`).join('')}</select>`);
   if(reportType==='expenses'){html+=opt('فئة المصروف',[{id:'__uncategorized',name:'دون فئة'},...(S.expenseCategories||[])],'expenseCategoryId','كل الفئات');html+=field('التصنيف',`<select name="expenseCategoryKind">${[['','الكل'],['recurring','متكررة'],['nonrecurring','غير متكررة']].map(([v,t])=>`<option value="${v}" ${f.expenseCategoryKind===v?'selected':''}>${t}</option>`).join('')}</select>`);}
   if(['party-ledger','debts'].includes(reportType)){
@@ -62,7 +65,10 @@ export function installReportFeatures(api){
    html+=opt('الحساب',f.partyType==='employee'?(S.employees||[]).filter(e=>e.isDeleted!==true||String(e.id)===String(f.partyId)):S.parties.filter(p=>!f.partyType||p.type===f.partyType),'partyId','اختر الحساب');
   }
   if(['financial','party-ledger'].includes(reportType))html+=field('ترتيب البيان',`<select name="statementOrder"><option value="">الترتيب الزمني</option><option value="asc" ${f.statementOrder==='asc'?'selected':''}>البيان تصاعديًا</option><option value="desc" ${f.statementOrder==='desc'?'selected':''}>البيان تنازليًا</option></select>`);
-  if(reportType==='financial')html+=field('الاتجاه',`<select name="direction"><option value="">داخل وخارج</option><option value="in" ${f.direction==='in'?'selected':''}>داخل</option><option value="out" ${f.direction==='out'?'selected':''}>خارج</option></select>`);
+  if(reportType==='financial'){
+   html+=field('الاتجاه',`<select name="direction"><option value="">داخل وخارج</option><option value="in" ${f.direction==='in'?'selected':''}>داخل</option><option value="out" ${f.direction==='out'?'selected':''}>خارج</option></select>`);
+   html+=opt('نوع الحركة',Object.entries(financialReportTypeLabels).map(([id,name])=>({id,name})),'movementType','كل الحركات');
+  }
   if(reportType==='debts')html+=field('الرصيد',`<select name="debtSide">${[['','الكل'],['receivable','لنا عليه'],['payable','له علينا'],['clear','حساب خالص']].map(([v,t])=>`<option value="${v}" ${f.debtSide===v?'selected':''}>${t}</option>`).join('')}</select>`)+field('بحث بالاسم أو الهاتف',input('search','text',f.search||''));
   if(reportType==='stock')html+=field('نوع الحركة',`<select name="movementType">${[['','كل الحركات'],['sale','المبيعات'],['purchase','المشتريات'],['stocktransfer','تحويل مخزون'],['adjustment','تصحيح مخزون']].map(([v,t])=>`<option value="${v}" ${f.movementType===v?'selected':''}>${t}</option>`).join('')}</select>`);
   return html||'<p class="notice">الفترة تحدد النتائج المعروضة والمصدرة.</p>';
@@ -88,13 +94,18 @@ export function installReportFeatures(api){
     if(key==='workersReserveReleased'&&d.type==='party-ledger'){formula='تحرير الاحتياطي عند إقفال حساب العامل لا ينشئ حركة نقدية.';trace=traceRows(d.records.filter(r=>r.kind==='employee-closure').map(r=>({id:r.id,date:r.date,party:r.employeeName||r.title,action:'invoice:'+r.id,contribution:r.salaryReserveReleased})));}
     else if(['inventory','quantity','count'].includes(key)&&d.type==='stock'){formula='قيمة المخزون = الرصيد الحالي لكل منتج × تكلفته الحالية.';trace={...d,currentStock:true,columns:[{key:'product',label:'المنتج'},{key:'quantity',label:'الرصيد الحالي',format:'number'},{key:'value',label:'القيمة',format:'money'}],rows:d.stockBalances};}
     else if(d.type==='stock'&&['incoming','outgoing'].includes(key))trace={...d,rows:d.rows.filter(r=>key==='incoming'?r.delta>0:r.delta<0)};
+    else if(d.type==='financial'&&['businessIncoming','businessOutgoing','businessNet'].includes(key)){
+     trace={...d,rows:baseRows.filter(r=>r.operating&&(key==='businessIncoming'?r.incoming>0:key==='businessOutgoing'?r.outgoing>0:true))};
+    }
     else if(['accounts','receivable','payable'].includes(key)&&d.type==='overview'){const rows=key==='accounts'?d.currentAccounts:d.currentParties;trace=traceRows(rows.map(r=>({id:r.id,date:'—',party:r.name,action:r.action,contribution:key==='accounts'?r.balance:r[key]})));}
     else if(key==='inventory'&&d.type==='overview'){trace=traceRows((d.warehouseValues||[]).map(r=>({date:'—',party:r.name,contribution:r.value})));}
-    else if(['workersExpense','workersAccrued','workersReserve'].includes(key)){const alias={workersExpense:'paidPeriod',workersAccrued:'accrualPeriod',workersReserve:'reserveChange'};trace=traceRows(key==='workersExpense'?rowContribution(d.expenseRows.filter(r=>r.recognizedWage),r=>r.total):(d.payroll?.rows||[]).map(r=>({date:'—',party:r.name,action:'site:feature:employees-ledger:'+r.employeeId,contribution:r[alias[key]]})));formula=key==='workersReserve'?'تغير احتياطي الأجور = الاستحقاق − الأجر المعترف به − الاحتياطي المحرر عند الإقفال.':'تحتسب الأجور من الاستحقاقات وصافي السحب دون اعتبار السلف مصروفًا قبل استحقاقها.';}
+    else if(key==='workersAccrued')trace=traceRows(rowContribution(d.wageAccrualRows||[],r=>r.total));
+    else if(['workersExpense','workersReserve'].includes(key)){trace=traceRows(key==='workersExpense'?rowContribution(d.expenseRows.filter(r=>r.recognizedWage),r=>r.total):(d.payroll?.rows||[]).map(r=>({date:'—',party:r.name,action:'site:feature:employees-ledger:'+r.employeeId,contribution:r.reserveChange})));formula=key==='workersReserve'?'تغير احتياطي الأجور = الاستحقاق − الأجر المعترف به − الاحتياطي المحرر عند الإقفال.':'تحتسب الأجور من الاستحقاقات وصافي السحب دون اعتبار السلف مصروفًا قبل استحقاقها.';}
     else if(['netProfit','ownerAvailable'].includes(key)){
-     formula=key==='ownerAvailable'?'ربح المالك المتاح = صافي الربح − تغير احتياطي الأجور.':'صافي الربح = المبيعات − تكلفة البيع − المصاريف.';
-     let rows=rowContribution(baseRows.filter(r=>r.kind==='sale'||r.kind==='return'||isExpense(r)),r=>isExpense(r)?-r.total:r.profit);
-     if(key==='ownerAvailable')rows.push(...(d.payroll?.rows||[]).map(r=>({date:'—',party:r.name,action:'site:feature:employees-ledger:'+r.employeeId,contribution:-r.reserveChange})));
+     const available=key==='ownerAvailable';
+     formula=available?'ربح المالك المتاح = صافي المبيعات − تكلفة المبيعات − المصاريف الأخرى − أجور العمال المستحقة في الفترة.':'صافي الربح = المبيعات − تكلفة البيع − المصاريف.';
+     const rows=rowContribution(baseRows.filter(r=>r.kind==='sale'||r.kind==='return'||(available?r.kind==='expense':isExpense(r))),r=>isExpense(r)?-r.total:r.profit);
+     if(available)rows.push(...rowContribution(d.wageAccrualRows||[],r=>-r.total));
      trace=traceRows(rows);
     }else if(definition[key]){const [kind,column]=definition[key];formula=key==='grossProfit'?'الربح الإجمالي = المبيعات − تكلفة البيع.':'مجموع الحركات المطابقة للفلاتر.';trace=traceRows(rowContribution(baseRows.filter(r=>kind==='expense'?isExpense(r):r.kind===kind||r.kind==='return'),r=>r[column]));}
     else if(['recurring','nonrecurring'].includes(key))trace={...d,rows:d.rows.filter(r=>r.expenseCategoryKind===key)};

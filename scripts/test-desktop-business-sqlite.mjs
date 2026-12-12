@@ -9,12 +9,38 @@ import {desktopToMobileState} from '../approved-runtime/desktop-state-862.js';
 import {applyRecordRevision,applyRecordEffect} from '../approved-runtime/business-accounting.js';
 import {recordStockRevision} from '../approved-runtime/stock-domain.js';
 import {currentProductCosts} from '../approved-runtime/cost-provenance.js';
+import {createAccountWithOpening} from '../approved-runtime/account-opening.js';
 import {currentMobileBusinessFixture,reference,exportedAt} from './desktop-business-fixture.mjs';
 const fromDesktop=relative=>import(pathToFileURL(path.join(reference,relative)));
 const {sqliteHarness}=await fromDesktop('tests/sqlite-harness.mjs'),{createNativeBackup,parseAndValidateBackup,restoreNativeBackup}=await fromDesktop('lib/backup.ts'),{buildReport,parseReportFilters}=await fromDesktop('lib/reports.ts'),{execute}=await fromDesktop('app/api/command/route.ts');
 const {convertMobileBackup}=await fromDesktop('lib/mobile-backup.ts'),{mobileCostBasisSignature,currentProductCost}=await fromDesktop('lib/product-cost.ts'),{mobileBackupV23}=await fromDesktop('tests/fixtures/mobile-backup-v23.mjs');
 async function setup(t){const previous=process.env.ALKARNA_USER_DATA,h=await sqliteHarness();process.env.ALKARNA_USER_DATA=h.directory;t.after(async()=>{await h.close();if(previous===undefined)delete process.env.ALKARNA_USER_DATA;else process.env.ALKARNA_USER_DATA=previous;});return h;}
 const parsed=state=>parseAndValidateBackup(JSON.stringify(createDesktopBusinessBackup(state,{createdAt:exportedAt})));
+test('Desktop SQLite classifies exported phone openings separately and can reverse the current correction', async t=>{
+ const h=await setup(t),phone=await currentMobileBusinessFixture();
+ const account=createAccountWithOpening(phone,{name:'Opening exchange test',balance:150},new Date('2026-11-23T10:05:00Z'));
+ const correction={...phone.records[0],id:phone.records[0].id+1,kind:'withdraw',number:'OPEN-TEST-RESET',title:'تصحيح رصيد البداية',
+  openingAccountInitial:false,openingAccountCorrection:true,openingBalanceBefore:150,openingBalanceAfter:0,note:'تصفير رصيد البداية'};
+ applyRecordEffect(phone,correction,1);
+ account.openingBalance=0;
+ phone.records.unshift(correction);
+ const backup=parsed(phone),canonical=backup.collections.paymentAccounts.find(row=>row.name===account.name);
+ const movements=backup.collections.financialMovements.filter(row=>row.paymentMethod===canonical.id);
+ assert.deepEqual(movements.map(row=>row.type).sort(),['opening-balance','opening-balance-correction']);
+ assert(!backup.collections.documents.some(row=>row.paymentMethod===canonical.id));
+ await h.db.transaction(session=>restoreNativeBackup(h.db,backup,session));
+ const url=new URL('http://local/?type=financial&allTime=true&unpaged=true');
+ url.searchParams.set('paymentAccountId',canonical.id);
+ const report=await buildReport(h.db,parseReportFilters(url));
+ assert.deepEqual(report.rows.map(row=>row.movementType).sort(),['opening-balance','opening-balance-correction']);
+ assert.equal(report.summary.businessIncoming,0);
+ assert.equal(report.summary.businessOutgoing,0);
+ const change=movements.find(row=>row.type==='opening-balance-correction');
+ await h.db.transaction(session=>execute(h.db,session,{type:'account-opening-balance-correction.void',movementId:change.id}));
+ const restored=await h.db.collection('paymentAccounts').findOne({id:canonical.id});
+ assert.equal(restored.openingBalance,150);
+ assert.equal(restored.balance,150);
+});
 test('actual Desktop SQLite → phone → strict business transport → Desktop keeps six report summaries and IDs',async t=>{
  const h=await setup(t),initial=parsed(await currentMobileBusinessFixture());await h.db.transaction(session=>restoreNativeBackup(h.db,initial,session));const first=await createNativeBackup(h.db),filters=type=>parseReportFilters(new URL(`http://local/?type=${type}&allTime=true&unpaged=true`)),summaries={};for(const type of ['overview','sales','purchases','expenses','financial','debts'])summaries[type]=(await buildReport(h.db,filters(type))).summary;
  const phone=desktopToMobileState(first),returned=parsed(phone);for(const name of ['products','parties','paymentAccounts','employees','expenseCategories','warehouses'])assert.deepEqual(returned.collections[name].map(r=>r.id??r._id).sort(),first.collections[name].map(r=>r.id??r._id).sort(),name);await h.db.transaction(session=>restoreNativeBackup(h.db,returned,session));for(const type of Object.keys(summaries))assert.deepEqual((await buildReport(h.db,filters(type))).summary,summaries[type],type);

@@ -1,6 +1,7 @@
 import {currencyCode,validateCurrency,setCategory,deleteCategory,archiveParty,archiveWarehouse,activeWarehouses,roundMoney} from './upgrade-state.js';
 import {permissionRows,permissionPresets,setPermission} from './permission-catalog.js';
 import {expandPermissionDependencies} from './permission-dependencies.js';
+import {accountOpeningBasis,requireLatestAccountOpeningCorrection} from './account-opening.js';
 
 export function installAdminFeatures(api){
  let categoryEdit=0,userTarget=undefined,userFields={},permissions=[],confirm=null,pendingLogo=null;
@@ -70,9 +71,13 @@ export function installAdminFeatures(api){
    if(command==='account-toggle'){const a=S.accounts.find(a=>a.id===Number(id));if(!a||a.archived)throw Error('الحساب غير موجود');a.active=a.active===false;return render()}
    if(command==='account-opening'){selected=Number(id);editingId=null;modal='feature-account-opening';return render()}
    if(command==='account-opening-save'){
-    const a=S.accounts.find(a=>a.id===selected),old=S.records.find(r=>r.id===editingId),f=api.form(),value=Number(f.opening),before=old?.openingBalanceBefore??a.openingBalance??S.opening.accounts[a.id]??0;
-    if(!Number.isFinite(value)||Math.abs(value)>1e14||!f.reason?.trim())throw Error('أدخل رصيدًا صحيحًا وسبب التصحيح');const difference=value-before;if(difference===0)throw Error('الرصيد لم يتغير');
+    const a=S.accounts.find(a=>a.id===selected),old=S.records.find(r=>r.id===editingId),f=api.form(),value=Number(f.opening);
+    if(!a||!String(f.opening??'').trim()||!Number.isFinite(value)||Math.abs(value)>1e14||!f.reason?.trim())throw Error('أدخل رصيدًا صحيحًا وسبب التصحيح');
+    if(old){requireLatestAccountOpeningCorrection(S,old);if(old.account!==a.id)throw Error('الحساب غير موجود');}
+    const before=old?.openingBalanceBefore??accountOpeningBasis(S,a),difference=value-before;
+    if(difference===0)throw Error('الرصيد لم يتغير');
     const record={...newRecord(difference>0?'deposit':'withdraw'),total:Math.abs(difference),paid:Math.abs(difference),account:a.id,title:'تصحيح رصيد البداية',note:f.reason.trim(),openingAccountCorrection:true,openingBalanceBefore:before,openingBalanceAfter:value};
+    record.number=old?.number||`OPEN-COR-${record.id}`;
     if(commitRecord(record))a.openingBalance=value;return;
    }
   },

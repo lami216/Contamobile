@@ -188,3 +188,13 @@ Reference: Desktop main `f1cd62bf6fbd8cbaef49a479aff440027afba37b`, 0.1.26/build
 | Existing financial meaning, activation, backups and phone appearance | Retained; final CI required | Same schema4, frozen CSS, original27/37→38 signed update gates |
 
 User authorizes merge to phone main only after successful integration checks. Shared database/synchronization remains separate. See [DESKTOP_882_MIGRATION_STUDY.md](DESKTOP_882_MIGRATION_STUDY.md).
+## Windows build 916 follow-up (2026-12-12)
+
+The comparison uses the merged Desktop baseline `f51fa451` and [Windows build 916](https://github.com/lami216/offline-conta/actions/runs/48974334720) at `57b63c26`, on `feat/invoice-dates-activity-20261201`. Mobile's approved runtime is the app packaged from `approved-runtime/`.
+
+| Area | Mobile follow-up |
+| --- | --- |
+| Payment account opening | Initial balances and corrections have explicit journal types. Existing marked corrections are classified using their stored markers. Only the balance and audit journal carry their effect. Regular deposits/withdrawals and operating metrics use their own filters. |
+| Invoice day and vouchers | Sale and purchase checkout saves the chosen business date independently of the real recording timestamp. The invoice keeps its day on edits. Newly issued supported vouchers use per-prefix counters and historical references stay readable. Exchange preserves explicit date and voucher metadata. |
+| Sales and profit | The sales report can aggregate by product while applying the selected filters. The owner's period profit uses accrued wages; reserve releases from closed worker accounts remain visible in their own history. |
+| Further Desktop 916 parity | A role-wide party ledger and the single customer/supplier trader account need their own party-permission and settlement work. The remaining transaction date controls, expanded financial sources and full activity catalog still need verification and transfer. |

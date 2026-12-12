@@ -7,12 +7,14 @@ import {saleFacts,profitSummary} from './commerce-facts.js';
 import {applyRecordRevision,financialRecordReadOnly,cartInvoiceTotal,postingLines,invoiceProfit,invoiceDraftLine,mobileInvoiceTotal,mobileLineTotal,saleLineCost,suggestedPurchasePrice,stockBalanceAfter,storedPartyDelta,cashDelta,refreshCurrentProductCosts} from './business-accounting.js';
 import {updateMobileInvoiceLine} from './invoice-amount.js';
 import {materializePayroll} from './payroll-domain.js';
+import {accountOpeningType,accountOpeningLabel} from './account-opening.js';
+import {localAccountingDay} from './operation-dates.js';
 
 export function installBusinessRuntime(api,groups){
  const {employees,partyOpening,categories}=groups;
  globalThis.karnaBusiness={
   profit:(state,records)=>{const facts=profitSummary(saleFacts(state,{records}));return facts.costKnown?facts.profit:null},
-  cashAccount,partyName:partyDisplayName,documentNumber:recordNumber,
+  cashAccount,partyName:partyDisplayName,documentNumber:recordNumber,accountOpeningType,accountOpeningLabel,localAccountingDay,
   revise:applyRecordRevision,
   unitCost:inventoryUnitCost,
   saleCost:saleLineCost,purchasePrice:suggestedPurchasePrice,stockAfter:stockBalanceAfter,lineTotal:mobileLineTotal,draftLine:invoiceDraftLine,

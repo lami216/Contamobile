@@ -1,4 +1,6 @@
 import * as statements from '../approved-runtime/movement-statement.js';
+import * as accountOpening from '../approved-runtime/account-opening.js';
+import * as operationDates from '../approved-runtime/operation-dates.js';
 import assert from 'node:assert/strict';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -67,10 +69,16 @@ await check('closure reports preserve expense recognition, release reserve and n
  const canonical=payrollCanonicalDocuments(state);payrollReference.module.validatePayrollSnapshot(state.employees,canonical,state.payrollFinancialMovements,state.auditEvents);
  for(const period of [{},{from:'2026-11-01',to:'2026-11-03'},{from:'2026-11-04',to:'2026-11-04'}]){
   const filters=Object.keys(period).length?{allTime:false,...period}:{allTime:true},data=reportDataset(state,{type:'overview',...filters}),expected=payrollReference.module.payrollSummary(state.employees,canonical,period);
-  assert.equal(metric(data,'workersExpense'),expected.paidPeriod);assert.equal(metric(data,'workersAccrued'),expected.accrualPeriod);assert.equal(metric(data,'workersReserve'),expected.reserveChange);assert.equal(metric(data,'ownerAvailable'),metric(data,'netProfit')-expected.reserveChange);assert(!data.currentParties.some(row=>row.employeeId===employeeId));assert(!data.expenseRows.some(row=>row.kind==='employee-closure'));
+  assert.equal(metric(data,'workersExpense'),expected.paidPeriod);assert.equal(metric(data,'workersAccrued'),expected.accrualPeriod);assert.equal(metric(data,'workersReserve'),expected.reserveChange);
+  const hasSale=!period.from||period.from==='2026-11-01';
+  // Desktop 8c5d29d charges wages due by period even if a historical
+  // closure releases an old reserve. The 870 wage/ledger results still hold.
+  assert.equal(metric(data,'ownerAvailable'),(hasSale?600-50:0)-expected.accrualPeriod);
+  assert.equal(data.wageAccrualRows.reduce((total,row)=>total+row.total,0),expected.accrualPeriod);
+  assert(!data.currentParties.some(row=>row.employeeId===employeeId));assert(!data.expenseRows.some(row=>row.kind==='employee-closure'));
  }
- const all=reportDataset(state,{type:'overview'});assert.deepEqual(['sales','expenses','netProfit','workersExpense','workersReserve','ownerAvailable'].map(key=>metric(all,key)),[1000,450,150,400,0,150]);
- const day=reportDataset(state,{type:'overview',allTime:false,from:'2026-11-04',to:'2026-11-04'});assert.deepEqual(['expenses','netProfit','workersReserve','ownerAvailable'].map(key=>metric(day,key)),[0,0,-600,600]);
+ const all=reportDataset(state,{type:'overview'});assert.deepEqual(['sales','expenses','netProfit','workersExpense','workersReserve','ownerAvailable'].map(key=>metric(all,key)),[1000,450,150,400,0,-450]);
+ const day=reportDataset(state,{type:'overview',allTime:false,from:'2026-11-04',to:'2026-11-04'});assert.deepEqual(['expenses','netProfit','workersReserve','ownerAvailable'].map(key=>metric(day,key)),[0,0,-600,0]);
  assert.equal(reportDataset(state,{type:'financial'}).rows.filter(row=>row.action==='invoice:'+closure.id).length,0);assert.equal(accounting.cashDelta(closure,1),0);assert.equal(moneyAccountDelta(closure,1),0);
 });
 
@@ -106,7 +114,7 @@ await check('report PDF content and real XLSX bytes retain closure summary and s
 
 async function runtimeHarness(){
  let engine=(await readFile(new URL('../approved-runtime/engine.js',import.meta.url),'utf8')).split("document.addEventListener('click'")[0];engine=engine.replace(/const form=[^\r\n]*/,"const form=()=>({}),error=()=>{},toast=()=>{};\n");
- const context={console,structuredClone,crypto,assert,document:{addEventListener(){},querySelector(){return null}},localStorage:{getItem(){return null}},matchMedia:()=>({matches:true}),...statements,...accounting,...identity,...commerce,...costs,...amounts,cashAccount,recordNumber,materializePayroll,reportDataset,reportOutputModel,reportWorkbookData,reportTitles,invoicePdfModel,reportModel,recordExportData,recordWorkbook,translateText,formatNumber,appLanguage:()=> 'ar',fixture:clone(state)};vm.createContext(context);vm.runInContext(engine+'\nrender=()=>{};reset();S=fixture;period="all";view="reports";',context);
+ const context={console,structuredClone,crypto,assert,document:{addEventListener(){},querySelector(){return null}},localStorage:{getItem(){return null}},matchMedia:()=>({matches:true}),...statements,...accounting,...identity,...commerce,...costs,...amounts,...accountOpening,...operationDates,cashAccount,recordNumber,materializePayroll,reportDataset,reportOutputModel,reportWorkbookData,reportTitles,invoicePdfModel,reportModel,recordExportData,recordWorkbook,translateText,formatNumber,appLanguage:()=> 'ar',fixture:clone(state)};vm.createContext(context);vm.runInContext(engine+'\nrender=()=>{};reset();S=fixture;period="all";view="reports";',context);
  const movementViews=(await readFile(new URL('../approved-runtime/feature-movement-statements.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function installMovementStatementViews','function installMovementStatementViews');vm.runInContext(movementViews,context);
  const business=(await readFile(new URL('../approved-runtime/business-runtime.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function installBusinessRuntime','function installBusinessRuntime');vm.runInContext(business,context);
  vm.runInContext(`globalThis.capabilities=['records.view'];globalThis.dispatched=[];globalThis.opened=[];globalThis.groups={employees:{ownsView:()=>false,clearHighlight(){},openRecord(record,mode){opened.push({id:record.id,mode});}},partyOpening:{panel:()=>''},categories:{snapshot:()=>({}),before:async()=>false}};globalThis.api={can:cap=>capabilities.includes(cap),permissionFor:()=> 'records.view',engineDispatch:async action=>{dispatched.push(action)},actor:{role:'owner'},form:()=>({}),today:()=> '2026-11-04',modalMarkup:(title,html)=>title+html};installBusinessRuntime(api,groups);`,context);
