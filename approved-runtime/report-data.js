@@ -10,19 +10,52 @@ import {currentProductCosts,inventoryUnitCost,accountingTimestamp} from './cost-
 import {payrollFacts,employeeLedger} from './payroll-domain.js';
 import {expenseCategoryForRecord,expenseCategoryMatches} from './expense-category-domain.js';
 import {partyOpeningNetDelta} from './party-opening-domain.js';
+import {accountOpeningType,accountOpeningLabel} from './account-opening.js';
 
 export const reportTitles={overview:'التقرير الشامل',sales:'حركة المبيعات',purchases:'حركة المشتريات','product-sales':'حركة المنتجات',stock:'حركة المخزون',profit:'تحليل الأرباح',debts:'الحسابات والديون','party-ledger':'كشف حسابات الأطراف',financial:'الحركة المالية',expenses:'المصاريف'};
+export const onAccountFilter='__on-account';
+export const financialReportTypeLabels={
+ sale:'فاتورة بيع',purchase:'فاتورة شراء',expense:'فاتورة مصروف',
+ 'employee-payment':'حركة حساب موظف','party-receipt':'استلام من الطرف','party-payment':'دفع للطرف',
+ 'transfer-in':'تحويل داخل','transfer-out':'تحويل خارج','manual-deposit':'إيداع','manual-withdrawal':'سحب',
+ 'opening-balance':'رصيد بداية','opening-balance-correction':'تصحيح رصيد البداية','balance-correction':'تصحيح رصيد سابق'
+};
+const operatingFinancialTypes=new Set(['sale','purchase','expense','employee-payment','party-receipt','party-payment']);
+const localFinancialTypes={receive:'party-receipt',pay:'party-payment',deposit:'manual-deposit',withdraw:'manual-withdrawal'};
+
+function financialReportType(record,source,delta){
+ const saved=accountOpeningType(record)||(source!==record?source.type:null);
+ const type=String(saved||(record.kind==='transfer'?(delta>0?'transfer-in':'transfer-out'):localFinancialTypes[record.kind]||record.kind));
+ if(type.startsWith('sale:'))return 'sale';
+ if(type.startsWith('purchase:'))return 'purchase';
+ return type;
+}
+
+export const visibleReportMetrics=data=>data.metrics.filter(metric=>!metric.auditOnly);
+
 const n=v=>Number(v)||0,sum=(rows,get)=>rows.reduce((total,row)=>total+n(get(row)),0);
 const columns=(...items)=>items.map(([key,label,format='text'])=>({key,label,format}));
 const matches=(text,search)=>{const normalize=v=>String(v||'').normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').toLocaleLowerCase();return normalize(search).split(/\s+/).filter(Boolean).every(word=>normalize(text).includes(word))};
 const unknownWarning='التكلفة التاريخية غير مكتملة؛ لا يمكن تأكيد التكلفة والربح حتى مراجعة مصادرها.';
 const finiteDate=date=>{try{return /^\d{4}-\d{2}-\d{2}$/.test(date||'')&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date}catch{return false}};
 const idEqual=(a,b)=>String(a)===String(b);
+function groupSoldProducts(facts){
+ const groups=new Map();
+ for(const fact of facts){
+  const id=String(fact.productId);
+  const row=groups.get(id)||{id,product:fact.product,quantity:0,total:0};
+  row.quantity+=fact.quantity;
+  row.total+=fact.revenue;
+  groups.set(id,row);
+ }
+ return [...groups.values()].sort((a,b)=>a.product.localeCompare(b.product,undefined,{numeric:true,sensitivity:'base'}));
+}
 export function normalizeReportFilters(state,filters={}){
  const f={type:'overview',allTime:true,from:'',to:'',partyId:'',partyType:'',productId:'',categoryId:'',accountId:'',warehouse:'',direction:'',debtSide:'',movementType:'',groupBy:'invoice',search:'',expenseCategoryId:'',expenseCategoryKind:'',...filters};
  if(!reportTitles[f.type])throw Error('نوع التقرير غير صالح');
  if(!f.allTime&&(!finiteDate(f.from)||!finiteDate(f.to)||f.from>f.to))throw Error('أدخل فترة صحيحة');
- for(const [key,list]of [['partyId',f.partyType==='employee'?state.employees||[]:state.parties],['productId',state.products],['categoryId',state.categories||[]],['accountId',state.accounts]])if(f[key]&&!list.some(x=>idEqual(x.id,f[key])))throw Error('اختيار التقرير غير موجود');
+ const accounts=f.type==='sales'?[...state.accounts,{id:onAccountFilter}]:state.accounts;
+ for(const [key,list]of [['partyId',f.partyType==='employee'?state.employees||[]:state.parties],['productId',state.products],['categoryId',state.categories||[]],['accountId',accounts]])if(f[key]&&!list.some(x=>idEqual(x.id,f[key])))throw Error('اختيار التقرير غير موجود');
  if(f.partyType&&!['customer','supplier','employee'].includes(f.partyType))throw Error('نوع الحساب غير صالح');
  if(f.expenseCategoryId&&f.expenseCategoryId!=='__uncategorized'&&!(state.expenseCategories||[]).some(c=>idEqual(c.id,f.expenseCategoryId)))throw Error('فئة المصروف غير موجودة');
  if(f.expenseCategoryKind&&!['recurring','nonrecurring'].includes(f.expenseCategoryKind))throw Error('نوع فئة المصروف غير صالح');
@@ -33,7 +66,12 @@ export function reportDataset(state,filters={}){
  const f=normalizeReportFilters(state,filters),all=state.records.filter(effectivePartyRecord),inRange=r=>f.allTime||r.date>=f.from&&r.date<=f.to;
  const productsById=new Map(state.products.map(p=>[p.id,p])),partiesById=new Map(state.parties.map(p=>[p.id,p])),accountsById=new Map(state.accounts.map(a=>[a.id,a]));
  const byProduct=line=>(!f.productId||idEqual(line.product,f.productId))&&(!f.categoryId||idEqual(productsById.get(line.product)?.categoryId,f.categoryId));
- const byContext=r=>(!f.accountId||idEqual(r.account,f.accountId)||idEqual(r.to,f.accountId))&&(!f.partyId||idEqual(r.party,f.partyId)||f.partyType==='employee'&&idEqual(r.employeeId,f.partyId))&&(!f.warehouse||[r.warehouse,r.from,r.toWarehouse].includes(f.warehouse));
+ const accountMatches=r=>{
+  if(!f.accountId)return true;
+  if(f.accountId===onAccountFilter)return r.account==null&&(r.desktop?.paymentMethod==='note'||n(r.due)>0&&n(r.paid)===0);
+  return idEqual(r.account,f.accountId)||f.type==='financial'&&idEqual(r.to,f.accountId);
+ };
+ const byContext=r=>accountMatches(r)&&(!f.partyId||idEqual(r.party,f.partyId)||f.partyType==='employee'&&idEqual(r.employeeId,f.partyId))&&(!f.warehouse||[r.warehouse,r.from,r.toWarehouse].includes(f.warehouse));
  const records=all.filter(r=>inRange(r)&&byContext(r)&&(!f.productId&&!f.categoryId||(r.lines||[]).some(byProduct))).sort((a,b)=>accountingTimestamp(a).localeCompare(accountingTimestamp(b))||a.id-b.id);
  const result={type:f.type,title:reportTitles[f.type],filters:f,currency:currencyCode(state),columns:[],rows:[],metrics:[],records:[],opening:null,closing:null,warnings:[]};
  const metric=(key,label,value,format='money',costKnown=true)=>({key,label,value:value===null||!costKnown?null:n(value),format,costKnown});
@@ -65,7 +103,15 @@ export function reportDataset(state,filters={}){
   result.rows=f.type==='sales'?sales:f.type==='purchases'?purchases:f.type==='expenses'?expenseRows:f.type==='profit'?sales:[...sales,...purchases,...expenseRows].sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
   result.costKnown=summary.costKnown;result.unknownRevenue=summary.unknownRevenue;result.payroll=payroll;result.expenseRows=expenseRows;
   result.columns=columns(['number','رقم الفاتورة'],['date','التاريخ'],['party','الطرف / البيان'],['total','الإجمالي','money'],['paid','المدفوع','money'],['due','على الحساب','money']);
-  if(f.type==='sales')result.metrics=[metric('sales','المبيعات',summary.revenue),metric('count','عدد العمليات',sales.filter(r=>r.kind==='sale').length,'count'),metric('paid','المدفوع عند البيع',sum(sales,r=>r.paid)),metric('due','الآجل عند البيع',sum(sales,r=>r.due)),metric('customerNet','صافي العملاء',sum(state.parties.filter(p=>p.type==='customer'),p=>p.balance))];
+  if(f.type==='sales'&&f.groupBy==='product'){
+   result.salesByProduct=true;
+   result.rows=groupSoldProducts(facts);
+   result.columns=columns(['product','المنتج'],['quantity','الكمية المباعة','number'],['total','صافي المبيعات','money']);
+   result.metrics=[metric('soldProducts','عدد المنتجات المباعة',result.rows.length,'count'),
+    metric('soldQuantity','إجمالي الكمية المباعة',sum(result.rows,r=>r.quantity),'count'),
+    metric('netSales','صافي المبيعات',summary.revenue)];
+  }
+  else if(f.type==='sales')result.metrics=[metric('sales','المبيعات',summary.revenue),metric('count','عدد العمليات',sales.filter(r=>r.kind==='sale').length,'count'),metric('paid','المدفوع عند البيع',sum(sales,r=>r.paid)),metric('due','الآجل عند البيع',sum(sales,r=>r.due)),metric('customerNet','صافي العملاء',sum(state.parties.filter(p=>p.type==='customer'),p=>p.balance))];
   else if(f.type==='purchases')result.metrics=[metric('purchases','المشتريات',sum(purchases,r=>r.total)),metric('count','عدد العمليات',purchases.filter(r=>r.kind==='purchase').length,'count'),metric('paid','المدفوع عند الشراء',sum(purchases,r=>r.paid)),metric('due','الآجل عند الشراء',sum(purchases,r=>r.due))];
   else if(f.type==='expenses'){
    result.columns=columns(['number','رقم الفاتورة'],['date','التاريخ'],['party','الطرف / البيان'],['expenseCategoryName','فئة المصروف'],['expenseCategoryKind','التصنيف'],['total','الإجمالي','money']);
@@ -76,10 +122,16 @@ export function reportDataset(state,filters={}){
   }
   if(f.type==='overview'){
    const inventory=state.products.reduce((total,p)=>total+sum(state.warehouses,w=>n(p.stocks?.[w]))*inventoryUnitCost({...p,lastPurchaseCost:costIndex.get(p.id)?.cost}),0);
-   result.metrics=[metric('accounts','الأرصدة',sum(state.accounts.filter(a=>!a.archived),a=>a.balance)),metric('inventory','قيمة المخزون',inventory),metric('receivable','لنا',sum(currentAccounts,p=>p.receivable)),metric('payable','علينا',sum(currentAccounts,p=>p.payable)),metric('sales','المبيعات',summary.revenue),metric('purchases','المشتريات',sum(purchases,r=>r.total)),metric('expenses','المصاريف',expenses),metric('netProfit','صافي الربح',net,'money',summary.costKnown),metric('workersExpense','أجور معترف بها',sum(wageRows,r=>r.total)),metric('workersAccrued','استحقاق الأجور',payroll.workersAccrued),metric('workersReserve','تغير احتياطي الأجور',payroll.workersReserveChange),metric('ownerAvailable','ربح المالك المتاح',net-payroll.workersReserveChange,'money',summary.costKnown)];
+   // Desktop916 charges wages in the period they accrue. A later release of an
+   // old employee reserve remains visible in the ledger and adds no profit.
+   const ownerAvailable=summary.profit-sum(ordinaryExpenses,r=>r.total)-payroll.workersAccrued;
+   const employeeIds=new Set((state.employees||[]).map(employee=>String(employee.id)));
+   result.wageAccrualRows=all.filter(r=>r.kind==='employee-accrual'&&employeeIds.has(String(r.employeeId)))
+    .map(r=>({...documentBase(r),date:r.businessDate||r.date})).filter(inRange);
+   result.metrics=[metric('accounts','الأرصدة',sum(state.accounts.filter(a=>!a.archived),a=>a.balance)),metric('inventory','قيمة المخزون',inventory),metric('receivable','لنا',sum(currentAccounts,p=>p.receivable)),metric('payable','علينا',sum(currentAccounts,p=>p.payable)),metric('sales','المبيعات',summary.revenue),metric('purchases','المشتريات',sum(purchases,r=>r.total)),metric('expenses','المصاريف',expenses),metric('netProfit','صافي الربح',net,'money',summary.costKnown),metric('workersExpense','أجور معترف بها',sum(wageRows,r=>r.total)),metric('workersAccrued','استحقاق الأجور',payroll.workersAccrued),metric('workersReserve','تغير احتياطي الأجور',payroll.workersReserveChange),metric('ownerAvailable','ربح المالك المتاح',ownerAvailable,'money',summary.costKnown)];
    result.currentAccounts=state.accounts.filter(a=>!a.archived).map(a=>({id:a.id,name:a.name,balance:a.balance}));result.currentParties=currentAccounts;result.warehouseValues=state.warehouses.map(w=>({name:w,value:sum(state.products,p=>n(p.stocks?.[w])*inventoryUnitCost({...p,lastPurchaseCost:costIndex.get(p.id)?.cost}))}));
   }
-  if(['overview','sales','profit'].includes(f.type)&&!summary.costKnown)result.warnings.push(unknownWarning);
+  if(['overview','sales','profit'].includes(f.type)&&!result.salesByProduct&&!summary.costKnown)result.warnings.push(unknownWarning);
  }else if(f.type==='party-ledger'){
   result.columns=columns(['date','التاريخ'],['number','رقم المستند'],['kind','النوع'],['description','البيان'],['change','الحركة','money'],['debit','لنا','money'],['credit','علينا','money'],['balance','الرصيد','money']);
   if(f.partyType==='employee'){
@@ -114,9 +166,45 @@ export function reportDataset(state,filters={}){
   const products=state.products.filter(p=>byProduct({product:p.id})),quantity=p=>f.warehouse?n(p.stocks[f.warehouse]):sum(Object.values(p.stocks),q=>q),value=p=>quantity(p)*inventoryUnitCost({...p,lastPurchaseCost:costIndex.get(p.id)?.cost});
   result.metrics=[metric('inventory','قيمة المخزون',sum(products,value)),metric('quantity','الوحدات',sum(products,quantity),'count'),metric('count','عدد المنتجات',products.length,'count'),metric('incoming','الداخل',sum(result.rows,r=>Math.max(0,r.delta)),'count'),metric('outgoing','الخارج',sum(result.rows,r=>Math.max(0,-r.delta)),'count')];result.stockBalances=products.map(p=>({id:p.id,action:'explain:audit:product:'+p.id,product:p.name,quantity:quantity(p),value:value(p)}));
  }else if(f.type==='financial'){
-  result.columns=columns(['date','التاريخ'],['number','رقم المستند'],['account','الحساب'],['kind','النوع'],['description','البيان'],['incoming','الداخل','money'],['outgoing','الخارج','money'],['balance','الرصيد','money']);const balances={...state.opening.accounts},statementIndex=financialStatementIndex(state);
-  for(const r of all.slice().sort((a,b)=>accountingTimestamp(a).localeCompare(accountingTimestamp(b))||a.id-b.id))for(const a of [...new Set([r.account,r.kind==='transfer'?r.to:null])].map(id=>accountsById.get(id)).filter(Boolean)){const delta=r.kind==='employee-payment'?(r.account===a.id?(r.employeePaymentDirection==='deposit'?1:-1)*n(r.total):0):r.kind==='employee-opening'||r.kind==='employee-accrual'||r.kind==='party-opening'?0:moneyAccountDelta(r,a.id);if(!delta)continue;balances[a.id]=n(balances[a.id])+delta;if(!inRange(r)||f.accountId&&!idEqual(a.id,f.accountId)||f.direction==='in'&&delta<0||f.direction==='out'&&delta>0||f.movementType&&r.kind!==f.movementType)continue;result.rows.push({id:r.id+'-'+a.id,action:'invoice:'+r.id,date:r.date,number:recordNumber(r),documentReference:recordReference(r),account:a.name,kind:r.kind,note:statementNote(financialStatementSource(state,r,a.id,statementIndex)),description:movementStatement(financialStatementSource(state,r,a.id,statementIndex)),incoming:Math.max(delta,0),outgoing:Math.max(-delta,0),balance:balances[a.id]});}
-  result.metrics=[metric('incoming','الداخل',sum(result.rows,r=>r.incoming)),metric('outgoing','الخارج',sum(result.rows,r=>r.outgoing)),metric('net','الصافي',sum(result.rows,r=>r.incoming-r.outgoing))];
+  result.columns=columns(['date','التاريخ'],['number','رقم المستند'],['account','الحساب'],['kind','النوع'],['description','البيان'],['incoming','الداخل','money'],['outgoing','الخارج','money'],['balance','الرصيد','money']);
+  const balances={...state.opening.accounts},statementIndex=financialStatementIndex(state);
+  const requestedType=localFinancialTypes[f.movementType]||f.movementType;
+  const ordered=all.slice().sort((a,b)=>accountingTimestamp(a).localeCompare(accountingTimestamp(b))||a.id-b.id);
+  for(const record of ordered){
+   const accountIds=new Set([record.account,record.kind==='transfer'?record.to:null]);
+   for(const accountId of accountIds){
+    const account=accountsById.get(accountId);
+    if(!account)continue;
+    const delta=moneyAccountDelta(record,account.id);
+    if(!delta)continue;
+    balances[account.id]=n(balances[account.id])+delta;
+    if(!inRange(record)||f.accountId&&!idEqual(account.id,f.accountId)||f.direction==='in'&&delta<0||f.direction==='out'&&delta>0)continue;
+    const source=financialStatementSource(state,record,account.id,statementIndex);
+    const type=financialReportType(record,source,delta);
+    if(requestedType&&type!==requestedType&&!(requestedType==='transfer'&&type.startsWith('transfer-')))continue;
+    result.rows.push({
+     id:record.id+'-'+account.id,action:'invoice:'+record.id,date:record.date,number:recordNumber(record),
+     documentReference:recordReference(record),account:account.name,kind:accountOpeningType(record)||record.kind,
+     movementType:type,kindLabel:accountOpeningLabel(record)||financialReportTypeLabels[type],
+     operating:operatingFinancialTypes.has(type),note:statementNote(source),description:movementStatement(source),
+     incoming:Math.max(delta,0),outgoing:Math.max(-delta,0),balance:balances[account.id]
+    });
+   }
+  }
+  const operating=result.rows.filter(row=>row.operating);
+  const incoming=sum(result.rows,row=>row.incoming),outgoing=sum(result.rows,row=>row.outgoing);
+  const businessIncoming=sum(operating,row=>row.incoming),businessOutgoing=sum(operating,row=>row.outgoing);
+  // Keep raw totals available for reconciliation while presenting the four
+  // summaries shown in Desktop's report footer.
+  result.metrics=[
+   {...metric('incoming','الداخل',incoming),auditOnly:true},
+   {...metric('outgoing','الخارج',outgoing),auditOnly:true},
+   {...metric('net','الصافي',incoming-outgoing),auditOnly:true},
+   metric('businessIncoming','المقبوضات التشغيلية',businessIncoming),
+   metric('businessOutgoing','المدفوعات التشغيلية',businessOutgoing),
+   metric('businessNet','صافي التدفق التشغيلي',businessIncoming-businessOutgoing),
+   metric('balanceNet','صافي تغير الأرصدة خلال الفترة',incoming-outgoing)
+  ];
  }
  if(['financial','party-ledger'].includes(f.type)&&f.sortKey==='description'){const opening=result.rows.filter(r=>r.id==='opening'),direction=f.sortDirection==='desc'?-1:1;result.rows=[...opening,...result.rows.filter(r=>r.id!=='opening').sort((a,b)=>String(a.description??'').localeCompare(String(b.description??''),undefined,{numeric:true,sensitivity:'base'})*direction)];}
  result.warnings=[...new Set(result.warnings)];return result;
@@ -128,12 +216,14 @@ function outputStatement(row,t){const note=statementNote(row);if(note)return not
  return code?.startsWith('employee-')?t(row.description??''):row.description??'';
 }
 export function reportOutputModel(state,data,{language='ar',labels={}}={}){
- const t=v=>translateText(v,language),display=(value,column,row)=>column.key==='description'?outputStatement(row,t):value===null?t('غير مؤكد'):column.format==='money'?Number(value||0).toLocaleString(language==='fr'?'fr-FR':'en-US',{maximumFractionDigits:2})+' '+data.currency:column.key==='kind'?t(labels[value]||value):column.key==='expenseCategoryKind'?t(value==='nonrecurring'?'غير متكررة':'متكررة'):column.key==='type'?t(value==='employee'?'عامل':value==='supplier'?'مورد':'عميل'):column.key==='date'?t(value):value;
+ const t=v=>translateText(v,language),display=(value,column,row)=>column.key==='description'?outputStatement(row,t):value===null?t('غير مؤكد'):column.format==='money'?Number(value||0).toLocaleString(language==='fr'?'fr-FR':'en-US',{maximumFractionDigits:2})+' '+data.currency:column.key==='kind'?t(row.kindLabel||labels[value]||value):column.key==='expenseCategoryKind'?t(value==='nonrecurring'?'غير متكررة':'متكررة'):column.key==='type'?t(value==='employee'?'عامل':value==='supplier'?'مورد':'عميل'):column.key==='date'?t(value):value;
  const blocks=[{kind:'heading',text:t(data.title)},{kind:'text',text:data.filters.allTime?t('كل الفترة'):t(data.filters.from)+' — '+t(data.filters.to)}];
  if(data.party)blocks.push({kind:'text',text:data.party.name});
  for(const warning of data.warnings||[])blocks.push({kind:'text',text:t(warning)});
- const selections=[['productId',state.products,'المنتج'],['categoryId',state.categories||[],'الفئة'],['accountId',state.accounts,'وسيلة الدفع'],['expenseCategoryId',state.expenseCategories||[],'فئة المصروف']];for(const [key,list,label]of selections)if(data.filters[key])blocks.push({kind:'text',text:t(label)+': '+list.find(x=>idEqual(x.id,data.filters[key]))?.name});
- blocks.push({kind:'table',rows:[[t('البيان'),t('القيمة')],...data.metrics.map(m=>[t(m.label),m.value===null?t('غير مؤكد'):m.format==='money'?Number(m.value).toLocaleString(language==='fr'?'fr-FR':'en-US',{maximumFractionDigits:2})+' '+data.currency:m.value])]});
+ const accountOptions=[...state.accounts,{id:onAccountFilter,name:t('على الحساب')}];
+ const selections=[['productId',state.products,'المنتج'],['categoryId',state.categories||[],'الفئة'],['accountId',accountOptions,'وسيلة الدفع'],['expenseCategoryId',state.expenseCategories||[],'فئة المصروف']];for(const [key,list,label]of selections)if(data.filters[key])blocks.push({kind:'text',text:t(label)+': '+list.find(x=>idEqual(x.id,data.filters[key]))?.name});
+ if(data.salesByProduct)blocks.push({kind:'text',text:t('حسب المنتج')});
+ blocks.push({kind:'table',rows:[[t('البيان'),t('القيمة')],...visibleReportMetrics(data).map(m=>[t(m.label),m.value===null?t('غير مؤكد'):m.format==='money'?Number(m.value).toLocaleString(language==='fr'?'fr-FR':'en-US',{maximumFractionDigits:2})+' '+data.currency:m.value])]});
  blocks.push({kind:'table',rows:[data.columns.map(c=>t(c.label)+(c.format==='money'?' '+data.currency:'')),...data.rows.map(r=>data.columns.map(c=>display(r[c.key],c,r)))]});
  if(data.stockBalances)blocks.push({kind:'subheading',text:t('الرصيد الحالي')},{kind:'table',rows:[[t('المنتج'),t('الكمية'),t('القيمة')+' '+data.currency],...data.stockBalances.map(r=>[r.product,r.quantity,r.value])]});
  if(data.currentAccounts)blocks.push({kind:'subheading',text:t('الأرصدة الحالية')},{kind:'table',rows:[[t('الحساب'),t('الرصيد')+' '+data.currency],...data.currentAccounts.map(a=>[a.name,a.balance])]},{kind:'subheading',text:t('العملاء والموردون')},{kind:'table',rows:[[t('الحساب'),t('لنا')+' '+data.currency,t('علينا')+' '+data.currency],...data.currentParties.map(p=>[p.name,p.receivable,p.payable])]});
@@ -141,8 +231,16 @@ export function reportOutputModel(state,data,{language='ar',labels={}}={}){
 }
 export function reportWorkbookData(state,data,options={}){
  const language=options.language||'ar',t=v=>translateText(v,language),label=value=>t(options.labels?.[value]||value);
- const sheets=[{name:t('الملخص'),rows:[[t('البيان'),t('القيمة')],[t('المحل'),state.branding],[t('نوع التقرير'),t(data.title)],[t('العملة'),data.currency],[t('الفترة'),data.filters.allTime?t('كل الفترة'):data.filters.from+' — '+data.filters.to],...(data.party?[[t('الحساب'),data.party.name]]:[]),...(data.warnings||[]).map(w=>[t('ملاحظة'),t(w)]),...data.metrics.map(m=>[t(m.label)+(m.format==='money'?' '+data.currency:''),m.value===null?t('غير مؤكد'):m.value])]},
- {name:t('الحركات'),rows:[data.columns.map(c=>t(c.label)+(c.format==='money'?' '+data.currency:'')),...data.rows.map(row=>data.columns.map(c=>c.key==='description'?outputStatement(row,t):c.key==='kind'?label(row[c.key]):c.key==='expenseCategoryKind'?t(row[c.key]==='nonrecurring'?'غير متكررة':'متكررة'):c.key==='type'?t(row.type==='employee'?'عامل':row.type==='supplier'?'مورد':'عميل'):row[c.key]===null?t('غير مؤكد'):row[c.key]??''))]}];
+ const sheets=[{name:t('الملخص'),rows:[[t('البيان'),t('القيمة')],[t('المحل'),state.branding],[t('نوع التقرير'),t(data.title)],[t('العملة'),data.currency],[t('الفترة'),data.filters.allTime?t('كل الفترة'):data.filters.from+' — '+data.filters.to],...(data.party?[[t('الحساب'),data.party.name]]:[]),...(data.warnings||[]).map(w=>[t('ملاحظة'),t(w)]),...visibleReportMetrics(data).map(m=>[t(m.label)+(m.format==='money'?' '+data.currency:''),m.value===null?t('غير مؤكد'):m.value])]},
+ {name:t('الحركات'),rows:[data.columns.map(c=>t(c.label)+(c.format==='money'?' '+data.currency:'')),...data.rows.map(row=>data.columns.map(c=>c.key==='description'?outputStatement(row,t):c.key==='kind'?row.kindLabel?t(row.kindLabel):label(row[c.key]):c.key==='expenseCategoryKind'?t(row[c.key]==='nonrecurring'?'غير متكررة':'متكررة'):c.key==='type'?t(row.type==='employee'?'عامل':row.type==='supplier'?'مورد':'عميل'):row[c.key]===null?t('غير مؤكد'):row[c.key]??''))]}];
+ if(data.type==='sales'){
+  const scope=[[t('عرض المبيعات'),t(data.salesByProduct?'حسب المنتج':'حسب الفاتورة')]];
+  const payment=data.filters.accountId===onAccountFilter?t('على الحساب'):state.accounts.find(a=>idEqual(a.id,data.filters.accountId))?.name;
+  if(payment)scope.push([t('وسيلة الدفع'),payment]);
+  if(data.filters.categoryId)scope.push([t('الفئة'),(state.categories||[]).find(c=>idEqual(c.id,data.filters.categoryId))?.name]);
+  if(data.filters.productId)scope.push([t('المنتج'),state.products.find(p=>idEqual(p.id,data.filters.productId))?.name]);
+  sheets[0].rows.splice(5,0,...scope);
+ }
  if(data.stockBalances)sheets.push({name:t('المخزون'),rows:[[t('المنتج'),t('الكمية'),t('القيمة')+' '+data.currency],...data.stockBalances.map(r=>[r.product,r.quantity,r.value])]});
  if(data.currentAccounts)sheets.push({name:t('الأرصدة'),rows:[[t('الحساب'),t('الرصيد')+' '+data.currency],...data.currentAccounts.map(a=>[a.name,a.balance])]},{name:t('الأطراف'),rows:[[t('الحساب'),t('لنا'),t('علينا')],...data.currentParties.map(p=>[p.name,p.receivable,p.payable])]});
  return sheets;

@@ -1,5 +1,6 @@
 // Desktop 870: settlement numbers are display metadata, never document identities.
 // Source: app/stock-settlement.ts and lib/document-sequences.ts @ e4cbe46fd59e302140e6d885c69ca98376d4a00d.
+import {voucherDisplayNumber} from './voucher-numbers.js';
 export const STOCK_SETTLEMENT_COUNTER_ID='documentSequence:stock-settlement';
 const own=(row,key)=>Object.hasOwn(row||{},key);
 const text=value=>typeof value==='string'?value.trim():'';
@@ -40,8 +41,9 @@ export function nextStockSettlementSequence(state,{now=new Date().toISOString()}
  state.sequences??={};state.sequences['stock-settlement']=sequence;return sequence;
 }
 export function displayDocumentNumber(record){
+ const voucher=voucherDisplayNumber(record);if(voucher)return voucher;
  if(isStockSettlementDocument(record)&&validSettlementSequence(record.settlementSequence))return String(record.settlementSequence);
  if(['sale','purchase','expense'].includes(record?.kind)&&Number.isSafeInteger(Number(record.sequence))&&Number(record.sequence)>0)return String(record.sequence);
  return String(record?.number??'—');
 }
-export function displayStockMovementDocumentNumber(movement,record){return record&&isStockSettlementDocument(record)&&validSettlementSequence(record.settlementSequence)?String(record.settlementSequence):String(movement?.documentNumber??record?.number??'');}
+export function displayStockMovementDocumentNumber(movement,record){return voucherDisplayNumber(record)??(record&&isStockSettlementDocument(record)&&validSettlementSequence(record.settlementSequence)?String(record.settlementSequence):String(movement?.documentNumber??record?.number??''));}

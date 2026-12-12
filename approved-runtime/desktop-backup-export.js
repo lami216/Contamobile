@@ -6,6 +6,7 @@ import {mobileLineTotal} from './invoice-amount.js';
 import {stockBalanceAfter} from './accounting-numbers.js';
 import {canonicalMobileCostBasisSignature,currentProductCosts} from './cost-provenance.js';
 import {payrollCanonicalDocuments} from './payroll-domain.js';
+import {accountOpeningType} from './account-opening.js';
 
 export const DESKTOP_BUSINESS_FORMAT='alkarna-mobile-business-backup';
 export const DESKTOP_BUSINESS_COLLECTIONS=['employees','parties','warehouses','products','productCategories','expenseCategories','documents','stockMovements','financialMovements','paymentAccounts','recurringExpenses','accountTransfers','counters','auditEvents','appSettings','users','importMappings'];
@@ -82,7 +83,7 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
  const docByRecord=new Map();
  for(const r of state.records){
   const docId=ids.records.get(key(r.id));
-  if(r.desktopMovementId)continue;
+  if(r.desktopMovementId||accountOpeningType(r))continue;
   let document;
   if(payroll(r)){
    document=clone(payrollById.get(r.payrollDocumentId));if(!document)fail('سند عامل بلا مصدر');
@@ -92,7 +93,7 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
    const kinds={receive:'payment',pay:'payment',deposit:'account-adjustment',withdraw:'account-adjustment',transfer:'account-transfer',stocktransfer:'transfer',offset:'settlement'};
    const rawNumber=key(r.number)||r.kind.toUpperCase()+'-'+r.id;
    document={...retained(r),id:docId,kind:kinds[r.kind]||r.kind,number:numberCounts.get(rawNumber)===1?rawNumber:'MOB-'+sha256Hex(state.originId).slice(0,8)+'-'+r.kind.toUpperCase()+'-'+r.id,status:active(r)?'posted':'voided',revision:r.revision??0,occurredAt:date(r,createdAt),total:r.total,cashAmount:r.paid??0,paidTotal:r.paid??0,dueTotal:r.due??0,paymentMethod:reference(accountAliases,r.account,'حساب المستند'),partyId:reference(partyAliases,r.party,'طرف المستند'),...note(r),mobileSource:sourceInfo(r)};
-   for(const name of ['title','sequence','settlementSequence','businessDate','dailySequence','createdAt','updatedAt','voidedAt','createdBy','createdByName','updatedBy','updatedByName','voidedBy','voidedByName','voidReason','actor'])if(own(r,name)){
+   for(const name of ['title','sequence','settlementSequence','businessDate','dailySequence','invoiceDateVersion','operationDateVersion','recordedAt','voucherPrefix','voucherSequence','createdAt','updatedAt','voidedAt','createdBy','createdByName','updatedBy','updatedByName','voidedBy','voidedByName','voidReason','actor'])if(own(r,name)){
     if(name==='title'&&r.desktop&&!own(r.desktop,'title')&&r.title===(r.revisions?.[0]?.title??r.desktop.partyName??r.kind))continue;
     if(r[name]===undefined)delete document[name];else document[name]=clone(r[name]);
    }
@@ -150,6 +151,9 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
  const recordOf=row=>recordsByAlias.get(key(row.documentId));
  const mappedMovement=(row,index,isPayroll=false)=>{
   const source=row.desktop||row,r=recordOf(row),id=key(row.id)||identity('financial',index);
+  // Older Mobile exchange files carried marked openings as adjustment documents
+  // and paired manual journal rows. The marked document is projected once below.
+  if(!isPayroll&&r&&!r.desktopMovementId&&accountOpeningType(r))return;
   const result={...clone(source),...Object.fromEntries(Object.entries(clone(row)).filter(([name])=>!['desktop','importKey','importRevisions'].includes(name))),id,paymentMethod:alias(accountAliases,row.paymentMethod??row.accountId,'حساب الحركة'),documentId:r&&r.desktopMovementId?source.documentId:mapKnown(recordAliases,row.documentId),partyId:reference(partyAliases,row.partyId,'طرف الحركة')};
   if(row.accountId!=null)result.accountId=alias(accountAliases,row.accountId,'حساب الحركة');
   if(result.paymentCode!=null)result.paymentCode=canonicalAccounts.get(result.paymentMethod)?.code??result.paymentCode;
@@ -165,6 +169,31 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
   if(!movementIds.has(id)){movementIds.add(id);movements.push(result);}else if(JSON.stringify(movements.find(m=>m.id===id))!==JSON.stringify(result))fail('حركة مالية متعارضة: '+id);
  };
  for(const [index,row]of (state.financialMovements||[]).entries())if(!String(row.type).startsWith('employee-payment'))mappedMovement(row,index);
+ // Older phone snapshots keep their before/after markers. Emit those as Desktop
+ // journal entries so restore cannot mistake a change of opening basis for income.
+ for(const record of state.records){
+  const type=accountOpeningType(record);
+  if(!type||record.desktopMovementId)continue;
+  const documentId=ids.records.get(key(record.id));
+  const account=alias(accountAliases,record.account,'حساب رصيد البداية');
+  const history=[...(record.revisions||[]).filter(row=>!row.voided&&accountOpeningType(row)===type&&(row.revision??0)<(record.revision??0)),record];
+  for(const [index,row]of history.entries()){
+   const current=index===history.length-1,id=current?documentId:`${documentId}:opening-revision:${row.revision??0}`;
+   const amount=row.paid??row.total;
+   if(!finite(amount)||amount<=0||!['deposit','withdraw'].includes(row.kind))fail('مبلغ رصيد البداية أو اتجاهه غير صالح');
+   const direction=row.kind==='deposit'?'in':'out',delta=direction==='in'?amount:-amount;
+   const opening=type==='opening-balance-correction'?{openingBalanceBefore:row.openingBalanceBefore,openingBalanceAfter:row.openingBalanceAfter}:{};
+   if(type==='opening-balance-correction'&&(!finite(opening.openingBalanceBefore)||!finite(opening.openingBalanceAfter)||
+      opening.openingBalanceAfter-opening.openingBalanceBefore!==delta))fail('تسلسل تصحيحات رصيد البداية غير صالح');
+   if(movementIds.has(id))fail('تكرار هوية حركة رصيد البداية');
+   movementIds.add(id);
+   movements.push({id,documentId:id,documentNumber:row.number??record.number??`OPEN-${row.id}`,
+    paymentMethod:account,paymentCode:canonicalAccounts.get(account)?.code??account,direction,amount,delta,type,...opening,
+    occurredAt:date(row,createdAt),note:row.note??null,partyId:null,revision:row.revision??0,
+    status:current&&active(row)?'posted':'reversed',importedFrom:'mobile-business-v1',
+    ...Object.fromEntries(['businessDate','operationDateVersion','recordedAt',...(current?['voucherPrefix','voucherSequence']:[])].filter(field=>own(row,field)).map(field=>[field,row[field]]))});
+  }
+ }
  const effectiveDocuments=new Set(movements.filter(currentMovement).map(row=>row.documentId));
  const emit=(document,account,direction,amount,type,suffix='')=>{
   if(!amount)return;const id=document.id+':mobile-current-financial:'+(document.revision??0)+suffix;

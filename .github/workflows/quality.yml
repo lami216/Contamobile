@@ -53,6 +53,7 @@ jobs:
           node scripts/test-runtime-integrity.mjs
           node scripts/test-invoice-ux.mjs
           node scripts/test-signed-accounts.mjs
+          node --test scripts/test-document-identity-916.mjs scripts/test-sales-report-916.mjs
           node scripts/test-accounting-parity.mjs
           node scripts/test-accounting-reset.mjs
           node scripts/test-cloud-backup.mjs

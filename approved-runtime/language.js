@@ -122,3 +122,31 @@ Object.assign(translations,{'لا يمكن تكرار المنتج في الفا
 Object.assign(translations,{'اسم الحساب مطلوب':'Le nom du compte est requis.','نوع الحساب غير صالح':'Le type de compte est invalide.','رقم الهاتف مستخدم لحساب آخر من النوع نفسه':'Ce numéro est déjà utilisé par un autre compte du même type.','الطرف غير موجود':'Le tiers est introuvable.'});
 
 Object.assign(translations,{'بيانات حفظ المسودة غير صالحة':'Les données de sauvegarde du brouillon sont invalides.','تعذّر إنهاء المسودة بأمان':'Impossible de terminer le brouillon en toute sécurité.'});
+
+Object.assign(translations,{
+ 'رصيد بداية':'Solde initial',
+ 'تصحيح رصيد البداية':'Correction du solde initial',
+ 'تصحيح رصيد سابق':'Correction d’un ancien solde',
+ 'يمكن تعديل أو إلغاء آخر تصحيح رصيد بداية فقط':'Seule la dernière correction du solde initial peut être modifiée ou annulée.',
+ 'تسلسل تصحيحات رصيد البداية لا يسمح بهذه العملية':'L’ordre des corrections du solde initial ne permet pas cette opération.',
+ 'المقبوضات التشغيلية':'Encaissements d’exploitation',
+ 'المدفوعات التشغيلية':'Décaissements d’exploitation',
+ 'صافي التدفق التشغيلي':'Flux net d’exploitation',
+ 'صافي تغير الأرصدة خلال الفترة':'Variation nette des soldes',
+ 'استلام من الطرف':'Encaissement d’un tiers',
+ 'دفع للطرف':'Versement à un tiers',
+ 'تحويل داخل':'Virement entrant',
+ 'تحويل خارج':'Virement sortant',
+ 'عرض المبيعات':'Présentation des ventes',
+ 'حسب الفاتورة':'Par facture',
+ 'حسب المنتج':'Par produit',
+ 'تاريخ الفاتورة':'Date de la facture',
+ 'تاريخ الفاتورة غير صالح':'La date de la facture est invalide.',
+ 'لا يمكن تغيير تاريخ الفاتورة بعد حفظها':'La date de la facture ne peut plus être modifiée après son enregistrement.',
+ 'عدد المنتجات المباعة':'Nombre de produits vendus',
+ 'الكمية المباعة':'Quantité vendue',
+ 'إجمالي الكمية المباعة':'Quantité totale vendue',
+ 'صافي المبيعات':'Ventes nettes',
+ 'أجور العمال المستحقة في الفترة':'Salaires dus sur la période',
+ 'ربح المالك المتاح = صافي المبيعات − تكلفة المبيعات − المصاريف الأخرى − أجور العمال المستحقة في الفترة.':'Bénéfice disponible du propriétaire = ventes nettes − coût des ventes − autres dépenses − salaires dus sur la période.'
+});

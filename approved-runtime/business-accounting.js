@@ -4,8 +4,10 @@ import {partyOpeningStoredDelta} from './party-opening-domain.js';
 import {mobileLineTotal,invoiceAmountFields,mobileInvoiceTotal} from './invoice-amount.js';
 import {saleLineCost,refreshCurrentProductCosts,suggestedPurchasePrice} from './cost-provenance.js';
 import {isEditableLegacyBankMovement} from './legacy-bank-movement.js';
+import {accountOpeningType} from './account-opening.js';
 
 export function financialRecordReadOnly(state,record){
+ if(accountOpeningType(record)==='opening-balance')return true;
  if(record.kind==='employee-closure'||record.kind?.startsWith('employee-')&&(state.employees||[]).some(e=>e.id===record.employeeId&&e.isDeleted===true))return true;
  if(record.importReadOnly&&!isEditableLegacyBankMovement(state,record))return true;
  if(['sale','purchase','expense'].includes(record.kind)&&record.legacyKey)return true;

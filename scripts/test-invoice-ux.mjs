@@ -17,7 +17,7 @@ try{
  async function fixture(language='ar'){
   const context=await browser.newContext({viewport:{width:393,height:851},serviceWorkers:'block'}),page=await context.newPage();await page.goto(origin+'/?lang='+language);await page.waitForFunction(()=>document.documentElement.dataset.runtimeState==='ready');
   for(const [key,value]of Object.entries({name:'مالك التدقيق',shop:'محل تدقيق مصطنع',username:'ux-owner',password:'123456'}))await page.locator('#site-auth-form [name='+key+']').fill(value);
-  await page.locator('[data-action="site:setup"]').click();await page.locator('.nav').waitFor();return {context,page};
+  await page.locator('[data-action="site:setup"]').click();await page.locator('.nav').waitFor();await page.waitForFunction(()=>!karnaPersistenceBusy());return {context,page};
  }
  async function addProduct(page,{name='زيت',qty=3,price=500,cost=400}={}){await page.evaluate(async()=>{await act('go:inventory');await act('open:product')});await page.evaluate(values=>{for(const [key,value]of Object.entries({...values,openingWarehouse:S.warehouse})){const input=document.querySelector('#sheet-form [name="'+key+'"]');if(input)input.value=String(value)}},{name,qty,price,cost});await page.evaluate(()=>act('save-product'));return page.evaluate(()=>S.products.at(-1).id)}
  await check('open/back restores query, invoice type, sort, page and both scroll positions without restoring source highlight',async()=>{
@@ -70,6 +70,110 @@ try{
    await page.evaluate(()=>act('go:inventory'));assert.equal(await page.locator('.sheet-head h2').textContent(),'La facture n’est pas enregistrée');assert(!/[\u0600-\u06ff]/u.test(await page.locator('.sheet').textContent()));
    await page.evaluate(async()=>{await act('close');await act('pos:checkout');await act('post-sale')});assert.equal(await page.locator('.sheet-head h2').textContent(),'Vente en dessous du coût d’achat');assert.equal(await page.locator('[data-action="pos:confirm-below-cost"]').textContent(),'Confirmer la vente à ce prix');
   }finally{await context.close()}
+ });
+ async function invoiceDates(page){
+  return page.evaluate(async()=>{
+   const {localAccountingDay}=await import('/operation-dates.js');
+   const previous=new Date();previous.setDate(previous.getDate()-4);
+   return {today:localAccountingDay(),earlier:localAccountingDay(previous)};
+  });
+ }
+ async function postedInvoice(page,id){
+  return page.evaluate(id=>{
+   const record=S.records.find(row=>row.id===id);
+   const {businessDate,date,occurredAt,recordedAt,createdAt,invoiceDateVersion,revision,number,party,total}=record;
+   return {businessDate,date,occurredAt,recordedAt,createdAt,invoiceDateVersion,revision,number,party,total};
+  },id);
+ }
+ function verifyAccountingDate(row,earlier,firstPostTime,lastPostTime){
+  assert.equal(row.businessDate,earlier);
+  assert.equal(row.date,earlier);
+  assert.equal(row.invoiceDateVersion,1);
+  assert.equal(row.recordedAt,row.occurredAt);
+  assert.equal(row.createdAt,row.occurredAt);
+  assert(Date.parse(row.occurredAt)>=firstPostTime&&Date.parse(row.occurredAt)<=lastPostTime,
+   'Selected accounting date must not change the actual posting clock');
+ }
+ async function verifyReportDay(page,type,id,{earlier,today}){
+  const found=await page.evaluate(async ({type,id,earlier,today})=>{
+   const {reportDataset}=await import('/report-data.js');
+   const report=day=>reportDataset(S,{type,from:day,to:day,allTime:false});
+   return {earlier:report(earlier).rows.find(row=>row.id===id)?.date,today:report(today).rows.some(row=>row.id===id)};
+  },{type,id,earlier,today});
+  assert.deepEqual(found,{earlier,today:false});
+ }
+ await check('sale accounting date survives settlement, party picker, draft restart and below-cost confirmation',async()=>{
+  const {context,page}=await fixture();try{
+   const product=await addProduct(page,{qty:5});
+   const dates=await invoiceDates(page);
+   await page.evaluate(async id=>{
+    await act('new:sale');
+    await act('pos:add:'+id);
+    await act('pos:line:'+id);
+   },product);
+   await page.locator('#sheet-form [name=price]').fill('390');
+   await page.evaluate(async()=>{await act('pos:save-line');await act('pos:checkout');});
+   const dateInput=page.locator('#sheet-form [name=invoiceDate]');
+   assert.equal(await dateInput.inputValue(),dates.today);
+   await dateInput.fill(dates.earlier);
+   await page.reload();
+   await page.waitForFunction(()=>document.documentElement.dataset.runtimeState==='ready');
+   await page.evaluate(async()=>{await act('pos:resume');await act('pos:checkout');});
+   assert.equal(await dateInput.inputValue(),dates.earlier);
+   await page.evaluate(()=>act('pos:settlement:note'));
+   assert.equal(await dateInput.inputValue(),dates.earlier);
+   await page.evaluate(async()=>{await act('pos:party');await act('pos:new-party');});
+   await page.locator('#sheet-form [name=name]').fill('عميل تاريخ الفاتورة');
+   await page.evaluate(()=>act('pos:save-party'));
+   assert.equal(await dateInput.inputValue(),dates.earlier);
+   await page.evaluate(()=>act('pos:settlement:paid'));
+   assert.equal(await dateInput.inputValue(),dates.earlier);
+   const firstPostTime=await page.evaluate(()=>Date.now());
+   await page.evaluate(()=>act('post-sale'));
+   await page.locator('[data-action="pos:confirm-below-cost"]').waitFor({timeout:8000});
+   await page.evaluate(()=>act('pos:confirm-below-cost'));
+   assert.equal(await page.evaluate(()=>view),'invoice');
+   const id=await page.evaluate(()=>selected);
+   const original=await postedInvoice(page,id);
+   verifyAccountingDate(original,dates.earlier,firstPostTime,await page.evaluate(()=>Date.now()));
+   assert(original.party);
+   assert.equal(original.total,390);
+   await verifyReportDay(page,'sales',id,dates);
+   await page.evaluate(async({id,product})=>{
+    await act('source-location:'+id);await act('invoice:'+id);await act('source:'+id);await act('pos:line:'+product);
+   },{id,product});
+   await page.locator('#sheet-form [name=price]').fill('410');
+   await page.evaluate(async()=>{await act('pos:save-line');await act('pos:checkout');});
+   assert.equal(await dateInput.count(),0);
+   assert.equal(await page.locator('#sheet-form output').filter({hasText:dates.earlier}).count(),1);
+   await page.evaluate(()=>act('post-sale'));
+   const revised=await postedInvoice(page,id);
+   assert.deepEqual(revised,{...original,total:410,revision:original.revision+1});
+   await page.reload();
+   await page.waitForFunction(()=>document.documentElement.dataset.runtimeState==='ready');
+   assert.deepEqual(await postedInvoice(page,id),revised);
+  }finally{await context.close();}
+ });
+ await check('French purchase stores the chosen accounting day and appears in that day only',async()=>{
+  const {context,page}=await fixture('fr');try{
+   const product=await addProduct(page,{qty:0});
+   const dates=await invoiceDates(page);
+   await page.evaluate(async id=>{await act('new:purchase');await act('pos:add:'+id);await act('pos:checkout');},product);
+   const dateInput=page.locator('#sheet-form [name=invoiceDate]');
+   assert.equal(await dateInput.inputValue(),dates.today);
+   assert.match(await dateInput.locator('..').textContent(),/Date de la facture/i);
+   await dateInput.fill(dates.earlier);
+   const firstPostTime=await page.evaluate(()=>Date.now());
+   await page.evaluate(()=>act('post-sale'));
+   assert.equal(await page.evaluate(()=>view),'invoice');
+   const id=await page.evaluate(()=>selected);
+   const saved=await postedInvoice(page,id);
+   verifyAccountingDate(saved,dates.earlier,firstPostTime,await page.evaluate(()=>Date.now()));
+   await verifyReportDay(page,'purchases',id,dates);
+   await page.reload();
+   await page.waitForFunction(()=>document.documentElement.dataset.runtimeState==='ready');
+   assert.deepEqual(await postedInvoice(page,id),saved);
+  }finally{await context.close();}
  });
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}
 console.log(JSON.stringify({tests:results.length,passed:results.filter(row=>row.passed).length,failed:results.filter(row=>!row.passed)}));assert(results.every(row=>row.passed),'Invoice UX browser regressions failed');
