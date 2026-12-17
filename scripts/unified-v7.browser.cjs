@@ -61,6 +61,7 @@ const server=http.createServer((req,res)=>{
  const act=async action=>{await page.evaluate(action=>globalThis.act(action),action);await page.waitForTimeout(120)};
  const state=()=>page.evaluate(()=>({records:S.records,accounts:S.accounts,parties:S.parties,products:S.products,cart,view,modal}));
  const field=async(n,v)=>fill('#sheet-form [name="'+n+'"]',String(v));
+ await page.evaluate(()=>Object.defineProperty(navigator,'onLine',{configurable:true,value:false}));
  await act('go:inventory');await act('open:product');await field('name','اختبار حليب');
  await field('packSize',20);await field('wholesale',9);await field('boxCost',160);await field('price',10);
  assert.equal(await page.locator('[name=cost]').first().inputValue(),'8');assert.equal(await page.locator('[name=boxPrice]').first().inputValue(),'200');
@@ -69,6 +70,12 @@ const server=http.createServer((req,res)=>{
  let s=await state(),prod=s.products.at(-1);assert.equal(prod.qty,82);
  const id=prod.id;
  await act('new:sale');await act('pos:add:'+id);await click('[data-action="pos:mode:wholesale"]');await page.waitForTimeout(120);assert.equal((await state()).cart[0].price,9);await act('pos:mode:retail');await act('pos:line:'+id);
+ for (const units of [19,20,21,24,84]){
+  await field('v7boxes',0); await field('v7loose',units); await field('v7rate',200);
+  assert.equal(await page.locator('[name=quantity]').first().inputValue(),String(units));
+  assert.equal(await page.locator('#sheet-form [name=price]').first().inputValue(),'10');
+ }
+ console.log('price-basis boundary 19,20,21,24,84 OK');
  await field('v7boxes',1);await field('v7loose',2);await field('v7rate',200);await photo('line');
  assert.equal(await page.locator('[name=v7basis]').inputValue(),'carton');await act('pos:save-line');s=await state();assert.equal(s.cart[0].qty,22);assert.equal(s.cart[0].price,10);
  await act('pos:checkout');await click('[data-v7-add]');
@@ -85,7 +92,8 @@ const server=http.createServer((req,res)=>{
  assert(sale);assert.equal(sale.total,220);assert.equal(sale.paid,120);assert.equal(sale.due,100);assert.equal(sale.profit,44);
  assert.equal(s.products.at(-1).qty,60);
  assert.equal(s.accounts.find(a=>String(a.id)===first).balance,120);assert.equal(s.parties.at(-1).balance,100);
- await page.evaluate(()=>window.dispatchEvent(new Event('online')));await page.waitForTimeout(600);console.log('mirror',events.length);
+ assert.equal(events.some(e=>e.kind==='sale'),false);
+ await page.evaluate(()=>{delete navigator.onLine;window.dispatchEvent(new Event('online'))});await page.waitForTimeout(600);console.log('mirror',events.length);
  assert(events.some(e=>e.kind==='sale'&&e.total===220&&e.due===100));
  console.log('carton, split, balance, mirror OK');
  await act("source:"+sale.id);await act("pos:line:"+id);await field("v7loose",3);await act("pos:save-line");
@@ -97,7 +105,27 @@ const server=http.createServer((req,res)=>{
  await page.evaluate(()=>window.dispatchEvent(new Event('online')));await page.waitForTimeout(600);
  assert(events.some(e=>e.kind==='sale'&&e.action==='void'));assert(events.some(e=>e.kind==='sale'&&e.action==='update'&&e.total===230));
  console.log('wholesale, edit, cancellation, mirror delta OK');
-assert.deepEqual(errors,[]);
+
+ await act('go:reports'); await act('report:performance');
+ const months=page.locator('.v7-months button');assert.equal(await months.count(),12);
+ const year=Number((await page.locator('.v7-head b').first().innerText()).slice(-4));
+ await click('[data-action="site:feature:report-v7-year:1"]');
+ assert.equal(Number((await page.locator('.v7-head b').first().innerText()).slice(-4)),year+1);
+ await months.nth(4).click();assert.equal(await months.nth(4).getAttribute('aria-pressed'),'true');
+ await act('report:changes');const journal=await page.locator('.v7-panel').first().innerText();assert(journal.includes('تعديل'));assert(journal.includes('إلغاء'));assert(!journal.includes('تسجيل بتاريخ مختلف'));
+ console.log('reports OK');
+ await act('new:purchase');await act('pos:add:'+id);await act('pos:line:'+id);
+ await field('v7boxes',2);await field('v7loose',4);await field('v7rate',160);await act('pos:save-line');s=await state();assert.equal(s.cart[0].qty,44);assert.equal(s.cart[0].price,8);
+ await act('pos:checkout');await click('[data-v7-add]');await fill('[data-v7-amount="0"]','120');await second.selectOption('debt');
+ await act('pos:party');await act('pos:new-party');await field('name','مورد تجريبي');await act('pos:save-party');await act('post-sale');
+ s=await state(); const purchase=s.records.find(r=>r.kind==='purchase');
+ assert.equal(purchase.total,352);assert.equal(purchase.paid,120);assert.equal(purchase.due,232);assert.equal(s.products.at(-1).qty,126);
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));await page.waitForTimeout(600);assert(events.some(e=>e.kind==='purchase'&&e.total===352));
+ console.log('split purchase OK');
+ assert.deepEqual(errors,[]);
+ 
+ assert(events.some(evt=>evt.kind==='sale'&&evt.lines[0].boxes===1&&evt.lines[0].pieces===2&&evt.tenders[1].amount===100));
+ 
  }catch(e){console.log((await page.locator('body').innerText()).slice(0,600));await photo('failed');throw e}
  finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
