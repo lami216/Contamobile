@@ -179,6 +179,7 @@ public final class MainActivity extends Activity {
     private void stopWatchingNetwork(){if(networkCallback==null)return;android.net.ConnectivityManager manager=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);try{if(manager!=null)manager.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}networkCallback=null;}
     /** The signed native gate keeps checking while the activation screen is blocked. */
     private void reconcileControl(boolean wake){
+        if(BuildConfig.V7_TRIAL)return;
         if(!activityResumed||licensing==null||controlChecking||isDestroyed()||isFinishing())return;
         long now=android.os.SystemClock.elapsedRealtime();
         if(now-controlLastAttempt<10000 || !wake&&now<controlNextAttempt)return;
@@ -261,6 +262,11 @@ public final class MainActivity extends Activity {
           }
           if (command == null || content == null) {
             error(id, "تعذّر التحقق من الطلب");
+            return;
+          }
+          if (BuildConfig.V7_TRIAL) {
+            if ("local-status".equals(command)) result(id, value("remoteEnabled", false));
+            else error(id, "استخدم تسجيل الدخول في نسخة التجربة");
             return;
           }
           boolean beforeActivation =
@@ -403,6 +409,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{if(trusted()&&!activationPage){openOffline=offline;showActivation();}});
         }
         @JavascriptInterface public boolean v7Configured(){return !BuildConfig.ALKARNA_V7_ORIGIN.isEmpty();}
+        @JavascriptInterface public boolean v7Trial(){return BuildConfig.V7_TRIAL;}
         @JavascriptInterface public void activationStatus(String id){result(id,licenseStatus());}
         @JavascriptInterface public void closeApp(){runOnUiThread(()->{if(trusted()&&licenseAllowed())finish();});}
         @JavascriptInterface public void activationContinue(){runOnUiThread(()->{if(trusted())openApp();});}

@@ -26,7 +26,7 @@ const server=http.createServer((req,res)=>{
   const result=(id,data)=>setTimeout(()=>window.__nativeResult(id,data),5);
   const valid={valid:true,deviceId:'phone-123',license:{customerName:'Owner',storeName:'Shop',type:'permanent'}};
   window.NativeHost={activationStatus:id=>result(id,{valid:false,deviceId:'phone-123',code:'LICENSE_REQUIRED'}),
-   activationContinue(){location.href='/index.html'},v7Entry(offline){location.href='/activation.html'+(offline?'#offline':'')},
+   activationContinue(){location.href='/index.html'},v7Entry(offline){location.href='/activation.html'+(offline?'#offline':'')},v7Trial:()=>true,
    v7Configured:()=>true,licenseAllowed:()=>true,language(){},theme(){},accountingReset:id=>result(id,{}),ownerRecovery:id=>result(id,{}),cloudBackup:id=>result(id,{}),deviceLifecycle:id=>result(id,{}),
    unified(id,action,body){
     window.commands??=[];window.commands.push(action);
@@ -54,7 +54,20 @@ const server=http.createServer((req,res)=>{
  assert(await page.locator('#continue').isHidden());await fill('textarea','signed-test');await click('#install-text');await page.waitForSelector('#continue');await photo('offline');
  await click('#v7-back');await login('pending','password');await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('phone-123'));
  await login('cloud','password');await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('السحابية'));
- console.log('local gate, pending, and cloud routing OK (mocked NativeHost)');
+ assert(await page.locator('#v7-receive').isHidden());
+ assert((await page.locator('#v7-hint').innerText()).includes('3ali.store'));
+ await click('#v7-auth [data-language=fr]');
+ await page.waitForSelector('html[lang=fr] #site-auth-form');
+ assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
+ assert(await page.locator('#v7-receive').isHidden());
+ await login('pending','password');
+ await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('phone-123'));
+ assert.equal(await page.locator('#site-auth-form [name=password]').inputValue(),'');
+ await login('cloud','password');
+ await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('caisse en ligne'));
+ await click('#v7-auth [data-language=ar]');
+ await page.waitForSelector('html[lang=ar] #site-auth-form');
+ console.log('local gate, Arabic and French pending and cloud routing OK (mocked NativeHost)');
  await login('mirror','password');await page.waitForURL(base+'/index.html');await page.waitForSelector('#site-auth-form');
  await fill('[name=username]','seller');await fill('[name=password]','test-password');await click('[data-action="site:setup"]');await page.waitForSelector('.app-head');
  await page.waitForFunction(()=>window.ContaMirror?.shopId==='shop-1');

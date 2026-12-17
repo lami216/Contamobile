@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="@string/trial_app_name" tools:replace="android:label">
+        <!-- The shipping rescue shortcut targets the original package explicitly. -->
+        <activity android:name=".MainActivity">
+            <meta-data android:name="android.app.shortcuts" tools:node="remove" />
+        </activity>
+        <activity android:name=".RecoverySupportActivity" tools:node="remove" />
+        <service android:name=".CloudBackupJobService" tools:node="remove" />
+    </application>
+</manifest>

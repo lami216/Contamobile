@@ -1,4 +1,4 @@
-name: V7 Android isolated compilation
+name: V7 Android isolated trial
 on:
   push:
     branches: [dev/conta-unified-v7-20261217]
@@ -24,8 +24,40 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+          cache-disabled: true
       - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - name: Verify pinned runtime and package assets
         run: python3 scripts/prepare-approved-android.py
-      - name: Compile Android debug sources without packaging or signing
-        run: gradle -p approved-android :app:compileDebugJavaWithJavac --no-daemon
+      - name: Check the fixed V7 site and build an isolated debug APK
+        run: |
+          gradle -p approved-android -PalkarnaV7Trial=true --no-daemon \
+            :app:testDebugUnitTest --tests 'mr.alkarna.mobile.approved.UnifiedTrialTest' :app:assembleDebug
+      - name: Verify trial identity, debug signer, and assets
+        run: |
+          set -eu
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          src=approved-android/app/build/outputs/apk/debug/app-debug.apk
+          "$tools/aapt" dump badging "$src" > badging.txt
+          grep -F "package: name='mr.alkarna.mobile.approved.v7trial'" badging.txt
+          grep -F "application-label:'الكرنه · تجربة V7'" badging.txt
+          grep -F "application-label-fr:'AlKarna · Essai V7'" badging.txt
+          grep -F 'application-debuggable' badging.txt
+          "$tools/aapt" dump xmltree "$src" AndroidManifest.xml > manifest.txt
+          if grep -E 'android.app.shortcuts|RecoverySupportActivity|CloudBackupJobService' manifest.txt; then exit 1; fi
+          "$tools/apksigner" verify --print-certs "$src" > signer.txt
+          grep -F 'CN=Android Debug' signer.txt
+          grep -F 'certificate SHA-256 digest' signer.txt
+          unzip -p "$src" assets/approved/activation.js > activation.js
+          cmp activation.js approved-runtime/activation.js
+          mkdir trial
+          cp "$src" trial/AlKarna-Android-Version-9-Trial.apk
+          cd trial
+          sha256sum *.apk | tee SHA256SUMS.txt
+      - name: Save trial APK and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlKarna-Android-Version-9-Trial
+          path: trial/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

@@ -7,6 +7,8 @@ def hasReleaseSigning = signingEnvironment.every { System.getenv(it)?.trim() }
 def approvedVersionCode = providers.gradleProperty('alkarnaVersionCode').map { it.toInteger() }.getOrElse(34)
 // Isolated emulator audit only; the release signing path is unchanged.
 def auditDebugTests = providers.gradleProperty('alkarnaAuditDebugTests').map { it.toBoolean() }.getOrElse(false)
+// Only the branch's opt-in debug APK uses this sandbox and the owner's public V7 origin.
+def trial = providers.gradleProperty('alkarnaV7Trial').map { it.toBoolean() }.getOrElse(false)
 
 def approvedVersionName = providers.gradleProperty('alkarnaVersionName').getOrElse('1.0.33')
 // Public deployment metadata, confirmed by the owner from the current service export.
@@ -28,6 +30,7 @@ android {
   applicationId 'mr.alkarna.mobile.approved'; minSdk 26; targetSdk 36; versionCode approvedVersionCode; versionName approvedVersionName; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
   // Public fixed deployment metadata only; release candidates cannot be unconfigured.
   buildConfigField 'String', 'ALKARNA_V7_ORIGIN', groovy.json.JsonOutput.toJson(unifiedOrigin)
+  buildConfigField 'boolean', 'V7_TRIAL', 'false'
   buildConfigField 'String', 'CONTATOOLS_ORIGIN', groovy.json.JsonOutput.toJson(serviceOrigin)
   buildConfigField 'String', 'CONTATOOLS_ISSUERS', groovy.json.JsonOutput.toJson(groovy.json.JsonOutput.toJson(serviceIssuers))
  }
@@ -45,6 +48,20 @@ android {
   }
  }
  buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false; debuggable false } }
+ if (trial) {
+  if (servicePublic.CONTATOOLS_ORIGIN != 'https://3ali.store') throw new GradleException('Check the trial site with the owner before changing it.')
+  buildTypes.debug {
+   applicationIdSuffix '.v7trial'
+   versionNameSuffix '-v7trial'
+   buildConfigField 'boolean', 'V7_TRIAL', 'true'
+   buildConfigField 'String', 'ALKARNA_V7_ORIGIN', groovy.json.JsonOutput.toJson(servicePublic.CONTATOOLS_ORIGIN)
+   // No legacy administration or backup destination in the trial.
+   buildConfigField 'String', 'CONTATOOLS_ORIGIN', '""'
+  }
+  sourceSets.debug.manifest.srcFile('src/v7trial/AndroidManifest.xml')
+  sourceSets.debug.res.srcDir('src/v7trial/res')
+  sourceSets.test.java.srcDir('src/v7trialTest/java')
+ }
  // Isolated40-upgrade fixture: old release workflows never compile or discover it.
  if (providers.gradleProperty('alkarnaParity0130Tests').map { it.toBoolean() }.getOrElse(false)) {
   sourceSets.androidTest.java.srcDir(rootProject.file('parity0130-androidTest/java'))
@@ -53,6 +70,8 @@ android {
 }
 
 gradle.taskGraph.whenReady { graph ->
+ if (trial && graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') })
+  throw new GradleException('Trial builds must use debug tasks only.')
  if (graph.allTasks.any { it.project == project && it.name in ['assembleRelease','bundleRelease','packageRelease','installRelease'] }) {
   def highest = System.getenv('ALKARNA_HIGHEST_DISTRIBUTED_CODE')
   def previous = System.getenv('ALKARNA_PREVIOUS_APK_SHA256')

@@ -73,6 +73,10 @@
  $('v7-local').textContent=t('الدخول المحلي','Accès local');
  $('v7-receive').textContent=t('متابعة طلب تفعيل سابق','Suivre une activation précédente');
  $('v7-receive').onclick=()=>viewEntry('legacy');
+ if(NativeHost.v7Trial?.()){
+   $('v7-receive').hidden=true;
+   $('v7-hint').textContent=t('نسخة تجريبية · استخدم حساب تجربة على 3ali.store فقط.','Version d’essai · Utilisez uniquement un compte de test sur 3ali.store.');
+ }
  $('v7-local').onclick=()=>NativeHost.activationContinue();
  $('v7-back').textContent=t('العودة إلى تسجيل الدخول','Retour à la connexion');
  $('v7-back').onclick=()=>viewEntry('login');
