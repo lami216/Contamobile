@@ -16,12 +16,14 @@ def servicePublic = new groovy.json.JsonSlurper().parse(rootProject.file('contat
 def serviceOrigin = System.getenv('CONTATOOLS_ORIGIN') ?: servicePublic.CONTATOOLS_ORIGIN
 def serviceIssuers = System.getenv('CONTATOOLS_ISSUERS') ? new groovy.json.JsonSlurper().parseText(System.getenv('CONTATOOLS_ISSUERS')) : servicePublic.CONTATOOLS_ISSUERS
 def originUri = new URI(serviceOrigin ?: '')
+if (serviceOrigin != servicePublic.CONTATOOLS_ORIGIN) throw new GradleException('The configured service must match the approved host.')
 if (originUri.scheme != 'https' || !originUri.host || originUri.userInfo || originUri.query || originUri.fragment || !(originUri.path in ['', '/'])) throw new GradleException('A fixed real HTTPS service origin is mandatory.')
 if (!(serviceIssuers instanceof Map) || serviceIssuers.isEmpty()) throw new GradleException('Public verification issuers are mandatory.')
 serviceIssuers.each { kid, key ->
  if (!(key instanceof Map) || key.keySet() != ['kty','crv','x','y'].toSet() || key.kty != 'EC' || key.crv != 'P-256' || !(key.x ==~ '[A-Za-z0-9_-]{43}') || !(key.y ==~ '[A-Za-z0-9_-]{43}')) throw new GradleException('Only public P-256 verification keys may be embedded.')
 }
 def unifiedOrigin = System.getenv('ALKARNA_V7_ORIGIN') ?: ''
+if (unifiedOrigin && unifiedOrigin != servicePublic.CONTATOOLS_ORIGIN) throw new GradleException('The V7 host has not been approved.')
 if (unifiedOrigin && !(unifiedOrigin ==~ /https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?/)) throw new GradleException('Expected a fixed HTTPS origin without a path')
 android {
  namespace 'mr.alkarna.mobile.approved'
@@ -49,10 +51,10 @@ android {
  }
  buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false; debuggable false } }
  if (trial) {
-  if (servicePublic.CONTATOOLS_ORIGIN != 'https://3ali.store') throw new GradleException('Check the trial site with the owner before changing it.')
+  if (servicePublic.CONTATOOLS_ORIGIN != 'https://www.alkarne.online') throw new GradleException('Check the trial site with the owner before changing it.')
   buildTypes.debug {
-   applicationIdSuffix '.v7trial'
-   versionNameSuffix '-v7trial'
+   applicationIdSuffix '.v10trial'
+   versionNameSuffix '-v10trial'
    buildConfigField 'boolean', 'V7_TRIAL', 'true'
    buildConfigField 'String', 'ALKARNA_V7_ORIGIN', groovy.json.JsonOutput.toJson(servicePublic.CONTATOOLS_ORIGIN)
    // No legacy administration or backup destination in the trial.

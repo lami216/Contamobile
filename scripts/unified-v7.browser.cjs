@@ -55,7 +55,7 @@ const server=http.createServer((req,res)=>{
  await click('#v7-back');await login('pending','password');await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('phone-123'));
  await login('cloud','password');await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('السحابية'));
  assert(await page.locator('#v7-receive').isHidden());
- assert((await page.locator('#v7-hint').innerText()).includes('3ali.store'));
+ assert((await page.locator('#v7-hint').innerText()).includes('www.alkarne.online'));
  await click('#v7-auth [data-language=fr]');
  await page.waitForSelector('html[lang=fr] #site-auth-form');
  assert.equal(await page.locator('html').getAttribute('dir'),'ltr');

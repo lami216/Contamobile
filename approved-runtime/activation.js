@@ -75,7 +75,7 @@
  $('v7-receive').onclick=()=>viewEntry('legacy');
  if(NativeHost.v7Trial?.()){
    $('v7-receive').hidden=true;
-   $('v7-hint').textContent=t('نسخة تجريبية · استخدم حساب تجربة على 3ali.store فقط.','Version d’essai · Utilisez uniquement un compte de test sur 3ali.store.');
+   $('v7-hint').textContent=t('نسخة تجريبية · استخدم حساب تجربة على www.alkarne.online فقط.','Version d’essai · Utilisez uniquement un compte de test sur www.alkarne.online.');
  }
  $('v7-local').onclick=()=>NativeHost.activationContinue();
  $('v7-back').textContent=t('العودة إلى تسجيل الدخول','Retour à la connexion');

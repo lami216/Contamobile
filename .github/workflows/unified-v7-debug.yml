@@ -38,9 +38,9 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           src=approved-android/app/build/outputs/apk/debug/app-debug.apk
           "$tools/aapt" dump badging "$src" > badging.txt
-          grep -F "package: name='mr.alkarna.mobile.approved.v7trial'" badging.txt
-          grep -F "application-label:'الكرنه · تجربة V7'" badging.txt
-          grep -F "application-label-fr:'AlKarna · Essai V7'" badging.txt
+          grep -F "package: name='mr.alkarna.mobile.approved.v10trial'" badging.txt
+          grep -F "application-label:'الكرنه · تجربة V10'" badging.txt
+          grep -F "application-label-fr:'AlKarna · Essai V10'" badging.txt
           grep -F 'application-debuggable' badging.txt
           "$tools/aapt" dump xmltree "$src" AndroidManifest.xml > manifest.txt
           if grep -E 'android.app.shortcuts|RecoverySupportActivity|CloudBackupJobService' manifest.txt; then exit 1; fi
@@ -49,14 +49,30 @@ jobs:
           grep -F 'certificate SHA-256 digest' signer.txt
           unzip -p "$src" assets/approved/activation.js > activation.js
           cmp activation.js approved-runtime/activation.js
+          python3 - "$src" <<'PY'
+          import sys, zipfile
+          host = "https://www.alkarne.online".encode()
+          retired = b"3ali" + b".store"
+          verified = False
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              for item in apk.namelist():
+                  data = apk.read(item).lower()
+                  if retired in data or retired.decode().encode("utf-16le") in data:
+                      raise SystemExit("Retired deployment in " + item)
+                  if item.endswith(".dex") and host in data:
+                      verified = True
+          if not verified:
+              raise SystemExit("Missing owner-approved native V7 origin")
+          print("Verified native V7 origin and no retired service endpoint in the APK")
+          PY
           mkdir trial
-          cp "$src" trial/AlKarna-Android-Version-9-Trial.apk
+          cp "$src" trial/AlKarna-Android-Version-10-Trial.apk
           cd trial
           sha256sum *.apk | tee SHA256SUMS.txt
       - name: Save trial APK and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: AlKarna-Android-Version-9-Trial
+          name: AlKarna-Android-Version-10-Trial
           path: trial/
           if-no-files-found: error
           compression-level: 0
