@@ -26,15 +26,20 @@
   if(status.code==='ENTITLEMENT_REPLACED'){$('title').textContent=t('استُبدل هذا الهاتف','Téléphone remplacé');$('intro').textContent=t('أصبح هاتفًا سابقًا في ملف العميل. بياناته محفوظة، ويمكن للإدارة مراجعة الحالة دون حذف التطبيق.','Cet appareil figure dans l’historique du client. Ses données sont conservées ; l’administration peut vérifier sa situation sans supprimer l’application.');}
   else if(status.code==='ENTITLEMENT_PENDING'){$('title').textContent=t('استبدال الهاتف','Remplacement du téléphone');$('intro').textContent=t('راجع موافقة الإدارة ثم أكد استلام التفعيل. استعادة نسخة بياناتك خطوة مستقلة بعد التفعيل.','Vérifiez l’autorisation puis recevez l’activation. La restauration des données reste une étape séparée.');}
   $('file-text').textContent=status.valid?t('تحديث ملف الترخيص','Mettre à jour la licence'):copy['file-text'][fr?1:0];
+   $('v7-local').hidden=!status.valid;
+  $('manual-title').textContent=offline?t('تفعيل بدون إنترنت','Activation hors ligne'):copy['manual-title'][fr?1:0];
+  $('manual-note').textContent=offline?t('اختر الملف أو الصق نص الرخصة الموقعة الخاصة بهذا الجهاز.','Choisissez le fichier ou collez la licence signée de cet appareil.'):copy['manual-note'][fr?1:0];
+  if(offline&&!status.valid&&status.code==='LICENSE_REQUIRED')$('intro').textContent=$('manual-note').textContent;
+  if(offline&&!['DEVICE_BANNED','ACTIVATION_REVOKED','ENTITLEMENT_SUSPENDED'].includes(status.code))$('footnote').textContent=t('يُفحص توقيع الملف ورقم هذا الجهاز ومدة الترخيص محليًا.','La signature, l’appareil et la durée sont vérifiés localement.');
   const info=$('license-info');info.hidden=!status.valid;info.replaceChildren();
   if(status.valid){const p=status.license,remaining=p.remainingSeconds;for(const [label,value] of [[t('المحل','Magasin'),p.storeName],[t('صاحب الترخيص','Titulaire'),p.customerName],[t('الترخيص','Licence'),remaining===null?t('دائم','Permanente'):duration(remaining)+' '+t('متبقية','restant(s)')]]){const row=document.createElement('div'),name=document.createElement('span'),text=document.createElement('strong');name.textContent=label;text.textContent=value;row.append(name,text);info.append(row)}message(t('الترخيص صالح لهذا الهاتف','La licence est valide pour ce téléphone'),'success');}
   else message(reasons[status.code]?.[fr?1:0]||(fr?nativeMessages[status.reason]:status.reason)||t('تعذّر قراءة الترخيص','Impossible de lire la licence'),status.code==='LICENSE_REQUIRED'?'':'error');
   updateManualControls();
  }
  function updateManualControls(){const shared=!!current?.entitlement||current?.code==='DEVICE_BANNED';$('manual-activation').hidden=shared;for(const id of ['license-file','license-text','install-text'])$(id).disabled=busy||shared;$('file-label').hidden=shared;$('filename').hidden=shared;$('paste-title').closest('details').hidden=shared;}
- async function install(content){if(busy)return;if(!remoteConsent.checked){message(t('وافق على التحقق عبر الإنترنت أولًا.','Acceptez d’abord la vérification en ligne.'),'error');return;}busy=true;for(const el of document.querySelectorAll('button,input,textarea'))el.disabled=true;message(t('جارٍ التحقق من الترخيص…','Vérification de la licence…'));
-  try{if(new TextEncoder().encode(content).length>65536)throw new Error(t('ملف الترخيص أكبر من 64 كيلوبايت','Le fichier dépasse 64 Ko'));const status=await call('installActivation',content);show(status);if(status.valid){$('license-text').value='';sessionStorage.removeItem('activation-draft');$('continue').focus();}}
-  catch(e){if(['DEVICE_BANNED','ACTIVATION_REVOKED'].includes(e.code))try{show(await call('activationStatus'))}catch{}message(fr?t('لم يُقبل ملف الترخيص. تحقق من الاتصال وموافقة الإدارة على هذا الملف.','Licence refusée. Vérifiez la connexion et l’autorisation de ce document.'):e.message,'error')}
+ async function install(content){if(busy)return;if(!offline&&!remoteConsent.checked){message(t('وافق على التحقق عبر الإنترنت أولًا.','Acceptez d’abord la vérification en ligne.'),'error');return;}busy=true;for(const el of document.querySelectorAll('button,input,textarea'))el.disabled=true;message(t('جارٍ التحقق من الترخيص…','Vérification de la licence…'));
+  try{if(new TextEncoder().encode(content).length>65536)throw new Error(t('ملف الترخيص أكبر من 64 كيلوبايت','Le fichier dépasse 64 Ko'));const status=offline?await call('unified','offline',content):await call('installActivation',content);show(status);if(status.valid){$('license-text').value='';sessionStorage.removeItem('activation-draft');$('continue').focus();}}
+  catch(e){if(['DEVICE_BANNED','ACTIVATION_REVOKED'].includes(e.code))try{show(await call('activationStatus'))}catch{}message(offline&&fr?'Licence refusée. Vérifiez le fichier, la durée et le code de cet appareil.':fr?t('لم يُقبل ملف الترخيص. تحقق من الاتصال وموافقة الإدارة على هذا الملف.','Licence refusée. Vérifiez la connexion et l’autorisation de ce document.'):e.message,'error')}
   finally{busy=false;for(const el of document.querySelectorAll('button,input,textarea'))el.disabled=false;$('copy-code').disabled=!current?.deviceId;updateOnlineButtons();updateManualControls();}
  }
  let onlineTimer=null,onlineWaiting=false,onlineAvailable=false,onlineLastCheck=0;
@@ -48,6 +53,50 @@
  const onlineAccept=document.createElement('button');onlineAccept.type='button';onlineAccept.id='online-accept';onlineAccept.textContent=t('استلام التفعيل','Recevoir l’activation');onlineAccept.hidden=true;
  onlineActions.append(onlineConnect,onlineAccept);onlineSection.append(onlineTitle,onlineDescription,consentLabel,onlineMessage,onlineActions);
  $('license-info').before(onlineSection);
+ const gate=$('v7-auth'),panel=document.querySelector('main.activation'),login=$('site-auth-form');
+ let offline=false;
+ function viewEntry(mode){
+   offline=mode==='offline';
+   gate.hidden=mode!=='login';panel.hidden=!gate.hidden;
+   onlineSection.hidden=offline;
+   $('manual-activation').open=offline;
+   $('v7-status').textContent='';login.reset();
+   if(current)show(current);
+ }
+ gate.querySelector('.phone').dir=fr?'ltr':'rtl';
+ $('v7-brand').textContent=t('الكرنه','AlKarna');
+ $('v7-title').textContent=t('تسجيل الدخول','Connexion');
+ $('v7-hint').textContent=t('أدخل بيانات الحساب الذي سلّمك إياه مسؤول التفعيل.','Saisissez les identifiants remis par votre administrateur.');
+ $('v7-username').textContent=t('اسم المستخدم','Identifiant');
+ $('v7-password').textContent=t('كلمة المرور','Mot de passe');
+ $('v7-submit').textContent=t('دخول','Connexion');
+ $('v7-local').textContent=t('الدخول المحلي','Accès local');
+ $('v7-receive').textContent=t('متابعة طلب تفعيل سابق','Suivre une activation précédente');
+ $('v7-receive').onclick=()=>viewEntry('legacy');
+ $('v7-local').onclick=()=>NativeHost.activationContinue();
+ $('v7-back').textContent=t('العودة إلى تسجيل الدخول','Retour à la connexion');
+ $('v7-back').onclick=()=>viewEntry('login');
+ login.onsubmit=async e=>{
+   e.preventDefault();
+   if(busy)return;
+   const username=login.elements.username.value.trim(),password=login.elements.password.value;
+   if(username==='0000'&&!password){viewEntry('offline');return}
+   const status=$('v7-status');
+   if(!username||!password||username==='0000'){status.textContent=t('أدخل اسم المستخدم وكلمة المرور','Saisissez votre identifiant et votre mot de passe');return}
+   if(!NativeHost.v7Configured?.()){status.textContent=t('الخادم غير مهيأ لهذه النسخة','Serveur non configuré');return}
+   status.textContent=t('جارٍ التحقق…','Vérification…');
+   busy=true;$('v7-submit').disabled=true;
+   try{
+     const result=await call('unified','login',JSON.stringify({username,password}));
+     if(result.pending)status.textContent=t('بانتظار موافقة المسؤول. أعد الدخول بعد الاعتماد. رقم الجهاز ','En attente de validation. Reconnectez-vous après accord. Appareil ')+result.deviceId;
+     else if(result.needsOwner)NativeHost.activationContinue();
+     else if(result.opened)status.textContent=t('فُتحت جلسة البيع السحابية.','La caisse en ligne a été ouverte.');
+     else throw Error('تعذّر التحقق من الطلب');
+   }catch(err){status.textContent=fr?'Vérifiez le compte, la connexion et la validation de cet appareil.':err.message;}
+   finally{login.elements.password.value='';busy=false;$('v7-submit').disabled=false}
+ };
+ viewEntry(location.hash==='#offline'?'offline':'login');
+
  const lifecycleCall=(command,payload={})=>call('deviceLifecycle',command,JSON.stringify(payload));
  function updateOnlineButtons(){onlineConnect.disabled=busy||!remoteConsent.checked;onlineAccept.disabled=busy||!onlineAvailable;onlineAccept.hidden=!onlineAvailable;}
  function cancelOnlineTimer(){clearTimeout(onlineTimer);onlineTimer=null;}

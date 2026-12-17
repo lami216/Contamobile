@@ -33,6 +33,8 @@ public final class MainActivity extends Activity {
     private String scannerRequest;
     private Export pendingExport;
     private DeviceLicense licensing;
+    private UnifiedClient unifiedClient;
+    private boolean openOffline;
     private ContatoolsClient administration;
     private AccountingResetClient accountingReset;
     private DeviceLifecycleClient deviceLifecycle;
@@ -94,7 +96,7 @@ public final class MainActivity extends Activity {
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap favicon){cancelBackupTransfers();}
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
                 String path=request.getUrl().getPath();
-                boolean activationAsset=path!=null&&(path.matches("/assets/approved/activation\\.(html|css|js)")||path.startsWith("/assets/approved/assets/"));
+                boolean activationAsset=path!=null&&(path.matches("/assets/approved/activation\\.(html|css|js)")||path.matches("/assets/approved/(theme|site|v7-entry|locale-layout)\\.css")||path.startsWith("/assets/approved/assets/"));
                 if(!activationAsset&&!licenseAllowed())return new WebResourceResponse("text/plain","UTF-8",403,"Activation required",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
                 WebResourceResponse response=assets.shouldInterceptRequest(request.getUrl());
                 return response!=null?response:new WebResourceResponse("text/plain","UTF-8",403,"Blocked",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
@@ -137,7 +139,7 @@ public final class MainActivity extends Activity {
         web.evaluateJavascript("(()=>{if(typeof window.karnaPersistenceBusy==='function'&&window.karnaPersistenceBusy())return false;if(typeof window.karnaSavePosDraft==='function')window.karnaSavePosDraft();return true})()",ready->{
             if(!activationTransitionPending||isFinishing()||isDestroyed())return;
             if("false".equals(ready)){licenseTimer.postDelayed(this::continueActivationTransition,250);return;}
-            activationTransitionPending=false;activationPage=true;web.loadUrl(ORIGIN+"/assets/approved/activation.html");
+            activationTransitionPending=false;activationPage=true;web.loadUrl(ORIGIN+"/assets/approved/activation.html"+(openOffline?"#offline":""));openOffline=false;
         });
     }
     private void openApp(){if(!licenseAllowed())return;activationTransitionPending=false;activationPage=false;web.loadUrl(ORIGIN+"/assets/approved/index.html");}
@@ -366,6 +368,41 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void language(String language){runOnUiThread(()->{if(trusted()&&("ar".equals(language)||"fr".equals(language)))getSharedPreferences("appearance",MODE_PRIVATE).edit().putString("language",language).apply();});}
         @JavascriptInterface public boolean licenseAllowed(){return MainActivity.this.licenseAllowed();}
         @JavascriptInterface public void openActivation(){runOnUiThread(()->{if(trusted())showActivation();});}
+        @JavascriptInterface public void unified(String id,String command,String body){
+            long page=backupScope.page();
+            runOnUiThread(()->{
+                final boolean login="login".equals(command),offline="offline".equals(command);
+                if(!trusted()||!backupScope.current(page)||licensing==null||body==null||body.length()>2200000
+                    ||(login||offline?!activationPage:activationPage||!licenseAllowed())){
+                    error(id,"تعذّر التحقق من الطلب");return;
+                }
+                try{administrationQueue.execute(()->{
+                    try{
+                        if(isDestroyed()||!backupScope.current(page))return;
+                        if(unifiedClient==null)unifiedClient=new UnifiedClient(MainActivity.this,licensing);
+                        final JSONObject answer;
+                        if(offline){
+                            if(body.length()>65536)throw new IOException("Invalid document size");
+                            answer=licensing.install(body);
+                        }else answer=unifiedClient.execute(command,new JSONObject(body));
+                        runOnUiThread(()->{
+                            if(isDestroyed()||!trusted()||!backupScope.current(page))return;
+                            if(login&&answer.has("ticket")){
+                                startActivity(new Intent(MainActivity.this,UnifiedCloudActivity.class).putExtra("ticket",answer.optString("ticket")));
+                                result(id,value("opened",true));return;
+                            }
+                            result(id,answer);
+                        });
+                    }catch(Exception e){
+                        if(backupScope.current(page))error(id,e instanceof LicenseVerifier.Rejected?e.getMessage():offline?"تعذّر تثبيت الترخيص":"تعذّر الاتصال بالخادم");
+                    }
+                });}catch(java.util.concurrent.RejectedExecutionException full){error(id,"هناك طلب جارٍ. أعد المحاولة بعد قليل.");}
+            });
+        }
+        @JavascriptInterface public void v7Entry(boolean offline){
+            runOnUiThread(()->{if(trusted()&&!activationPage){openOffline=offline;showActivation();}});
+        }
+        @JavascriptInterface public boolean v7Configured(){return !BuildConfig.ALKARNA_V7_ORIGIN.isEmpty();}
         @JavascriptInterface public void activationStatus(String id){result(id,licenseStatus());}
         @JavascriptInterface public void closeApp(){runOnUiThread(()->{if(trusted()&&licenseAllowed())finish();});}
         @JavascriptInterface public void activationContinue(){runOnUiThread(()->{if(trusted())openApp();});}

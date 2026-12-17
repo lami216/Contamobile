@@ -105,6 +105,7 @@ export function partyNetDelta(record){
  if(record.kind==='receive')return -Number(record.total);if(record.kind==='pay')return Number(record.total);return 0;
 }
 export function moneyAccountDelta(record,id){
+ if(record.v7Payments&&['sale','purchase'].includes(record.kind))return (record.kind==='sale'?1:-1)*(record.v7Payments.find(p=>p.account===id)?.amount||0);
  if(record.kind==='return')return record.account===id?(record.returnParentKind==='purchase'?1:-1)*Number(record.paid||0):0;
  if(record.kind==='party-opening'||record.kind==='settlement'||record.kind==='employee-opening'||record.kind==='employee-accrual'||record.kind==='employee-closure')return 0;
  if(record.kind==='employee-payment')return record.account===id?(record.employeePaymentDirection==='deposit'?1:-1)*record.total:0;

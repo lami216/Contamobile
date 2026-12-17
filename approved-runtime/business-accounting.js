@@ -26,6 +26,7 @@ export function storedPartyDelta(state,record,partyId){
  return 0;
 }
 export function cashDelta(record,accountId){
+ if(record.v7Payments&&['sale','purchase'].includes(record.kind))return (record.kind==='sale'?1:-1)*(record.v7Payments.find(p=>p.account===accountId)?.amount||0);
  if(record.kind==='return')return record.account===accountId?(record.returnParentKind==='purchase'?1:-1)*Number(record.paid||0):0;
  if(record.kind==='employee-opening'||record.kind==='employee-accrual'||record.kind==='employee-closure'||record.kind==='party-opening'||record.kind==='settlement')return 0;
  if(record.kind==='employee-payment')return record.account===accountId?(record.employeePaymentDirection==='deposit'?1:-1)*record.total:0;
@@ -76,7 +77,7 @@ export function applyRecordRevision(state,previous,next){
 }
 export function invoiceDraftLine(line){
  const mode=line.lineTotalMode||'mobile-legacy',total=Object.hasOwn(line,'lineTotal')?line.lineTotal:Math.round((line.qty*line.price+Number.EPSILON)*100)/100;
- return {id:line.product,qty:line.qty,price:line.price,lineTotal:total,lineTotalMode:mode};
+ return {id:line.product,qty:line.qty,price:line.price,lineTotal:total,lineTotalMode:mode,packSnapshot:line.packSnapshot||{size:0}};
 }
 function lineAmounts(item,old){
  const unchanged=old&&Number(old.qty)===Number(item.qty)&&Number(old.price)===Number(item.price);
@@ -94,6 +95,7 @@ export function postingLines(state,cart,kind,warehouse,original){
   const product=products.get(item.id),old=oldLines.get(item.id);
   if(!product)throw Error('المنتج غير موجود');
   const line={...(old||{}),id:old?.id||crypto.randomUUID(),product:product.id,name:product.name,qty:Number(item.qty),price:Number(item.price),...lineAmounts(item,old)};
+  if(item.packSnapshot?.size)line.packSnapshot={...item.packSnapshot};
   if(kind==='sale')line.costAtSale=saleLineCost(state,product,old,warehouse);
   return line;
  });

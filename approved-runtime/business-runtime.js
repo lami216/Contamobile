@@ -34,6 +34,7 @@ export function installBusinessRuntime(api,groups){
   // Retain mobile stock/expiry/party/payment/warning checks before entering its commit.
   if(new Set(cart.map(line=>line.id)).size!==cart.length)throw Error('لا يمكن تكرار المنتج في الفاتورة');
   const original=S.records.find(r=>r.id===editingId);
+  const plan=globalThis.v7Commerce?.start();
   const costs=cart.map(item=>({item:{...item},product:S.products.find(p=>p.id===item.id)}));
   const oldCommit=commitRecord;
   let posted=false;
@@ -41,6 +42,7 @@ export function installBusinessRuntime(api,groups){
    if(['sale','purchase'].includes(record.kind)){
     record.lines=postingLines(S,costs.map(row=>row.item),record.kind,record.warehouse,original);
     record.total=mobileInvoiceTotal(record.lines);record.paid=settlement==='note'?0:record.total;record.due=settlement==='note'?record.total:0;
+    globalThis.v7Commerce?.post(record,plan);
     record.profit=record.kind==='sale'?invoiceProfit(record.lines):0;
    }
    posted=oldCommit(record);return posted;
@@ -58,7 +60,7 @@ export function installBusinessRuntime(api,groups){
  utility=function(){const html=previousExpense();return view==='expenses'?categories.managerButton()+html:html};
  const originalEffect=partyDelta,originalCash=accountDelta;
  partyDelta=function(record,id){return ['party-opening','return','settlement'].includes(record.kind)?storedPartyDelta(S,record,id):originalEffect(record,id)};
- accountDelta=function(record,id){return record.kind.startsWith('employee-')||['party-opening','return','settlement'].includes(record.kind)?cashDelta(record,id):originalCash(record,id)};
+ accountDelta=function(record,id){return record.v7Payments||record.kind.startsWith('employee-')||['party-opening','return','settlement'].includes(record.kind)?cashDelta(record,id):originalCash(record,id)};
  documentLabels.return='مرتجع';
  documentLabels.settlement='تسوية يدوية للرصيد';
  documentLabels['employee-opening']='رصيد بداية عامل';documentLabels['party-opening']='رصيد بداية طرف';documentLabels['employee-accrual']='استحقاق راتب';documentLabels['employee-payment']='حركة حساب موظف';documentLabels['employee-closure']='إقفال حساب عامل محذوف';

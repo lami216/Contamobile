@@ -1,3 +1,4 @@
+import {startMirror,queueMirror} from './v7-events.js';
 import {validateFeatureState} from './upgrade-state.js';
 import {CAPABILITIES} from './permissions.js';
 import {historicalSettlementProjection} from './historical-settlement.js';
@@ -105,6 +106,7 @@ export class ShopDatabase {
         }
         if(values.shop||values.userCount||values.snapshotCount||values.metaCount)throw new StoreError('هذا الهاتف يحتوي بيانات. استعادة الهاتف البديل تتطلب محلاً فارغًا');
         const now=new Date().toISOString(),scope=Object.fromEntries(ids.map(key=>[key,p[key]]));
+        queueMirror(tx,null,copy,1);
         snapshots.put({id:'shop',state:copy,revision:1,updatedAt:now});
         for(const user of users)accounts.put(user);
         meta.put({id:'cloud-bootstrap:'+p.grantId,...scope,sha256:p.sha256,appliedAt:now});
@@ -145,7 +147,7 @@ export class ShopDatabase {
       });
       for(const [key,request]of [['shop',tx.objectStore('snapshots').get('shop')],['users',tx.objectStore('users').count()],['snapshots',tx.objectStore('snapshots').count()],['meta',tx.objectStore('meta').count()]])request.onsuccess=()=>{values[key]=request.result;done()};
     },'تعذّر قراءة المحل؛ لم تتغير البيانات المحلية');
-    this.revision=loaded.revision;return loaded.state;
+    this.revision=loaded.revision;startMirror(this);return loaded.state;
   }
   async accountingResetBootstrap(){
     return this.run(['snapshots','users','meta'],'readonly',(tx,result,abort,guard)=>{
@@ -236,6 +238,7 @@ export class ShopDatabase {
         if((row?.revision??0)!==expected)throw revisionConflict();
         const finish=()=>{
           if(savedBackup)store.put({id:'before-compact-product-names',state:savedBackup,updatedAt:new Date().toISOString()});
+          queueMirror(tx,row?.state,copy,expected+1);
           store.put({id:'shop',revision:expected+1,state:copy,updatedAt:new Date().toISOString()});result(expected+1);
           advanceCloudRevision(tx,guard,expected);
         };
@@ -279,6 +282,7 @@ export class ShopDatabase {
           meta.put({id:'safety-backup',backup:{state:old.state,users:values.users},savedAt:now});
           snapshots.put({id:'safety-backup',state:old.state,users:[],updatedAt:now});
         }
+        queueMirror(tx,old?.state,copy,expected+1);
         snapshots.put({id:'shop',state:copy,revision:expected+1,updatedAt:now});accounts.clear();for(const user of incoming)accounts.put(user);result(expected+1);
         if(values.bootstrap)meta.delete('accounting-reset-bootstrap');
         advanceCloudRevision(tx,guard,expected);
@@ -328,6 +332,12 @@ function validateWorkflowDraftEpochs(state){
     for(const [kind,epoch]of Object.entries(kinds))if(!['transfer','adjustment','expense'].includes(kind)||!Number.isSafeInteger(epoch)||epoch<0)invalid();
   }
 }
-export function validateState(s){if(s?.featureSchema>=4&&!Array.isArray(s.counters))throw new StoreError('بيانات المحل الجديدة غير مكتملة: counters');if(s?.featureSchema>=3)for(const key of ['employees','payrollFinancialMovements','expenseCategories','auditEvents'])if(!Array.isArray(s[key]))throw new StoreError('بيانات المحل الجديدة غير مكتملة: '+key);if(!s||typeof s!=='object'||!s.opening)throw new StoreError('بنية البيانات غير صالحة');for(const k of ['products','parties','accounts','records','warehouses'])if(!Array.isArray(s[k])||s[k].length>100000)throw new StoreError('بيانات '+k+' غير صالحة');for(const k of ['products','parties','accounts','records']){const ids=s[k].map(x=>x.id);if(ids.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(ids).size!==ids.length)throw new StoreError('معرّفات مكررة أو غير صالحة في '+k)}if(!s.warehouses.length||new Set(s.warehouses).size!==s.warehouses.length||s.warehouses.some(x=>typeof x!=='string'||!x.trim()))throw new StoreError('أسماء المخازن غير صالحة');const finite=(n)=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=1e14;for(const p of s.products){if(!p.name?.trim()||![p.price,p.cost,p.wholesale??p.price].every(n=>finite(n)&&n>=0)||!p.stocks||Object.values(p.stocks).some(n=>!finite(n)||n<0)||Object.keys(p.stocks).some(w=>!s.warehouses.includes(w)))throw new StoreError('بيانات المنتج غير صالحة')}for(const a of s.accounts)if(!a.name?.trim()||!finite(a.balance))throw new StoreError('رصيد حساب غير صالح');for(const p of s.parties)if(!p.name?.trim()||!['customer','supplier'].includes(p.type)||!finite(p.balance))throw new StoreError('حساب طرف غير صالح');const kinds=['sale','purchase','expense','receive','pay','deposit','withdraw','transfer','stocktransfer','adjustment','offset','settlement','party-opening','employee-opening','employee-accrual','employee-payment','employee-closure','return'];for(const r of s.records){if(!kinds.includes(r.kind)||!finite(r.total)||r.total<0||!Array.isArray(r.lines)||!/^\d{4}-\d{2}-\d{2}$/.test(r.date||''))throw new StoreError('مستند غير صالح');if(!finite(r.paid??0)||!finite(r.due??0)||(r.paid??0)<0||(r.due??0)<0||r.to&&!s.accounts.some(a=>a.id===r.to)||r.otherParty&&!s.parties.some(p=>p.id===r.otherParty)||[r.warehouse,r.from,r.toWarehouse].filter(Boolean).some(w=>!s.warehouses.includes(w)))throw new StoreError('مبالغ أو مراجع المستند غير صالحة');if(r.party&&!s.parties.some(p=>p.id===r.party)||r.account&&!s.accounts.some(a=>a.id===r.account))throw new StoreError('المستند يشير إلى حساب غير موجود');for(const l of r.lines)if(!s.products.some(p=>p.id===l.product)||!finite(l.qty)||!finite(l.price)||l.qty<0||r.kind==='adjustment'&&!finite(l.delta))throw new StoreError('بند فاتورة غير صالح')}for(const r of s.records)if(r.kind==='settlement')validateHistoricalSettlement(s,r,finite);validateWorkflowDraftEpochs(s);validateFeatureState(s);return true}
+export function validateState(s){if(s?.featureSchema>=4&&!Array.isArray(s.counters))throw new StoreError('بيانات المحل الجديدة غير مكتملة: counters');if(s?.featureSchema>=3)for(const key of ['employees','payrollFinancialMovements','expenseCategories','auditEvents'])if(!Array.isArray(s[key]))throw new StoreError('بيانات المحل الجديدة غير مكتملة: '+key);if(!s||typeof s!=='object'||!s.opening)throw new StoreError('بنية البيانات غير صالحة');for(const k of ['products','parties','accounts','records','warehouses'])if(!Array.isArray(s[k])||s[k].length>100000)throw new StoreError('بيانات '+k+' غير صالحة');for(const k of ['products','parties','accounts','records']){const ids=s[k].map(x=>x.id);if(ids.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(ids).size!==ids.length)throw new StoreError('معرّفات مكررة أو غير صالحة في '+k)}if(!s.warehouses.length||new Set(s.warehouses).size!==s.warehouses.length||s.warehouses.some(x=>typeof x!=='string'||!x.trim()))throw new StoreError('أسماء المخازن غير صالحة');const finite=(n)=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=1e14;for(const p of s.products){if(!p.name?.trim()||![p.price,p.cost,p.wholesale??p.price].every(n=>finite(n)&&n>=0)||!p.stocks||Object.values(p.stocks).some(n=>!finite(n)||n<0)||Object.keys(p.stocks).some(w=>!s.warehouses.includes(w)))throw new StoreError('بيانات المنتج غير صالحة')}for(const a of s.accounts)if(!a.name?.trim()||!finite(a.balance))throw new StoreError('رصيد حساب غير صالح');for(const p of s.parties)if(!p.name?.trim()||!['customer','supplier'].includes(p.type)||!finite(p.balance))throw new StoreError('حساب طرف غير صالح');const kinds=['sale','purchase','expense','receive','pay','deposit','withdraw','transfer','stocktransfer','adjustment','offset','settlement','party-opening','employee-opening','employee-accrual','employee-payment','employee-closure','return'];for(const r of s.records){if(r.v7Payments!=null){
+ const parts=r.v7Payments;
+ if(!Array.isArray(parts)||!['sale','purchase'].includes(r.kind)||parts.some(p=>!finite(p.amount)||p.amount<=0||!s.accounts.some(a=>a.id===p.account))||
+ new Set(parts.map(p=>p.account)).size!==parts.length||(parts[0]?.account??null)!==r.account||!finite(r.paid)||!finite(r.due)||
+ Math.abs(parts.reduce((n,p)=>n+p.amount,0)-r.paid)>0.000001||Math.abs(r.total-r.paid-r.due)>0.000001||
+ (r.due>0&&!s.parties.some(p=>p.id===r.party&&p.type===(r.kind==='sale'?'customer':'supplier'))))throw new StoreError('توزيع الدفع غير صحيح')
+}if(!kinds.includes(r.kind)||!finite(r.total)||r.total<0||!Array.isArray(r.lines)||!/^\d{4}-\d{2}-\d{2}$/.test(r.date||''))throw new StoreError('مستند غير صالح');if(!finite(r.paid??0)||!finite(r.due??0)||(r.paid??0)<0||(r.due??0)<0||r.to&&!s.accounts.some(a=>a.id===r.to)||r.otherParty&&!s.parties.some(p=>p.id===r.otherParty)||[r.warehouse,r.from,r.toWarehouse].filter(Boolean).some(w=>!s.warehouses.includes(w)))throw new StoreError('مبالغ أو مراجع المستند غير صالحة');if(r.party&&!s.parties.some(p=>p.id===r.party)||r.account&&!s.accounts.some(a=>a.id===r.account))throw new StoreError('المستند يشير إلى حساب غير موجود');for(const l of r.lines)if(!s.products.some(p=>p.id===l.product)||!finite(l.qty)||!finite(l.price)||l.qty<0||r.kind==='adjustment'&&!finite(l.delta))throw new StoreError('بند فاتورة غير صالح')}for(const r of s.records)if(r.kind==='settlement')validateHistoricalSettlement(s,r,finite);validateWorkflowDraftEpochs(s);validateFeatureState(s);return true}
 export async function passwordDigest(password,salt){const saltBytes=salt?Uint8Array.from(salt.match(/.{2}/g),x=>parseInt(x,16)):crypto.getRandomValues(new Uint8Array(16));const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:saltBytes,iterations:210000},key,256);const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');return {algorithm:'PBKDF2-SHA256',iterations:210000,salt:hex(saltBytes),hash:hex(bits)}}
 export async function verifyPassword(password,stored){if(!stored?.salt||!stored?.hash)return false;const got=await passwordDigest(password,stored.salt);let diff=got.hash.length^stored.hash.length;for(let i=0;i<got.hash.length;i++)diff|=got.hash.charCodeAt(i)^stored.hash.charCodeAt(i);return diff===0}

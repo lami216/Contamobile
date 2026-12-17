@@ -27,6 +27,7 @@
    });
   },
   scan:()=>call('scanBarcode'),
+  unified:(action,data={})=>call("unified",action,JSON.stringify(data)),
   licenseStatus:()=>call('activationStatus'),
   activation:()=>NativeHost.openActivation()
  };

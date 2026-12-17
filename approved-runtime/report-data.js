@@ -69,7 +69,7 @@ export function reportDataset(state,filters={}){
  const accountMatches=r=>{
   if(!f.accountId)return true;
   if(f.accountId===onAccountFilter)return r.account==null&&(r.desktop?.paymentMethod==='note'||n(r.due)>0&&n(r.paid)===0);
-  return idEqual(r.account,f.accountId)||f.type==='financial'&&idEqual(r.to,f.accountId);
+  return r.v7Payments?.some(p=>idEqual(p.account,f.accountId))||idEqual(r.account,f.accountId)||f.type==='financial'&&idEqual(r.to,f.accountId);
  };
  const byContext=r=>accountMatches(r)&&(!f.partyId||idEqual(r.party,f.partyId)||f.partyType==='employee'&&idEqual(r.employeeId,f.partyId))&&(!f.warehouse||[r.warehouse,r.from,r.toWarehouse].includes(f.warehouse));
  const records=all.filter(r=>inRange(r)&&byContext(r)&&(!f.productId&&!f.categoryId||(r.lines||[]).some(byProduct))).sort((a,b)=>accountingTimestamp(a).localeCompare(accountingTimestamp(b))||a.id-b.id);
@@ -82,7 +82,7 @@ export function reportDataset(state,filters={}){
  const costIndex=['overview','stock'].includes(f.type)?currentProductCosts(state):new Map();
  const purchaseLike=r=>r.kind==='purchase'||r.kind==='return'&&parent(r)?.kind==='purchase';
  const saleLike=r=>r.kind==='sale'||r.kind==='return'&&!purchaseLike(r);
- const documentBase=r=>({id:r.id,action:'invoice:'+r.id,number:recordNumber(r),documentReference:recordReference(r),date:r.date,party:partiesById.get(r.party)?.name||r.employeeName||r.title||'',kind:r.kind,total:n(r.total),paid:n(r.paid),due:n(r.due),account:accountsById.get(r.account)?.name||'—',note:statementNote(r),employeeId:r.employeeId});
+ const documentBase=r=>({id:r.id,action:'invoice:'+r.id,number:recordNumber(r),documentReference:recordReference(r),date:r.date,party:partiesById.get(r.party)?.name||r.employeeName||r.title||'',kind:r.kind,total:n(r.total),paid:n(r.paid),due:n(r.due),account:r.v7Payments?.map(p=>accountsById.get(p.account)?.name+' '+p.amount).join(' + ')||accountsById.get(r.account)?.name||'—',note:statementNote(r),employeeId:r.employeeId});
  const commerceRow=r=>{
   const row=documentBase(r),selected=reportNetLines(r).filter(byProduct),portion=sum(selected,l=>l.lineTotal),sign=r.kind==='return'?-1:1;
   if(saleLike(r)){const summary=profitSummary(factGroups.get(r.id)||[]);Object.assign(row,{total:summary.revenue,cost:summary.costKnown?summary.cost:null,profit:summary.costKnown?summary.profit:null,costKnown:summary.costKnown,unknownRevenue:summary.unknownRevenue});}
@@ -171,7 +171,7 @@ export function reportDataset(state,filters={}){
   const requestedType=localFinancialTypes[f.movementType]||f.movementType;
   const ordered=all.slice().sort((a,b)=>accountingTimestamp(a).localeCompare(accountingTimestamp(b))||a.id-b.id);
   for(const record of ordered){
-   const accountIds=new Set([record.account,record.kind==='transfer'?record.to:null]);
+   const accountIds=new Set([...(record.v7Payments||[]).map(p=>p.account),record.account,record.kind==='transfer'?record.to:null]);
    for(const accountId of accountIds){
     const account=accountsById.get(accountId);
     if(!account)continue;

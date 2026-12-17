@@ -11,7 +11,7 @@ import {accountOpeningLabel,accountOpeningType} from './account-opening.js';
 export function invoiceDocument(state,record,{esc,money,icon,labels,atSource=false,canViewPartyBalance=false}) {
   const r=record,readOnly=financialRecordReadOnly(state,record),partial=['sale','purchase'].includes(r.kind)&&r.paid>0&&r.due>0,noncash=['stocktransfer','adjustment','offset','settlement','party-opening','employee-opening','employee-accrual','employee-closure'].includes(r.kind);
   const outgoing=['purchase','expense','pay','withdraw',...(record.employeePaymentDirection==='deposit'?[]:['employee-payment'])].includes(r.kind);
-  const account=state.accounts.find(a=>a.id===r.account);
+  const account=r.v7Payments?.length?{name:r.v7Payments.map(p=>state.accounts.find(a=>a.id===p.account)?.name+' '+p.amount).join(' + ')}:state.accounts.find(a=>a.id===r.account);
   const otherAccount=state.accounts.find(a=>a.id===r.to);
   const party=state.parties.find(p=>p.id===r.party);
   const otherParty=state.parties.find(p=>p.id===r.otherParty);
