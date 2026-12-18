@@ -8,7 +8,8 @@ def approvedVersionCode = providers.gradleProperty('alkarnaVersionCode').map { i
 // Isolated emulator audit only; the release signing path is unchanged.
 def auditDebugTests = providers.gradleProperty('alkarnaAuditDebugTests').map { it.toBoolean() }.getOrElse(false)
 // Only the branch's opt-in debug APK uses this sandbox and the owner's public V7 origin.
-def trial = providers.gradleProperty('alkarnaV7Trial').map { it.toBoolean() }.getOrElse(false)
+def trial12 = providers.gradleProperty('alkarnaV12Trial').map { it.toBoolean() }.getOrElse(false)
+def trial = trial12 || providers.gradleProperty('alkarnaV7Trial').map { it.toBoolean() }.getOrElse(false)
 
 def approvedVersionName = providers.gradleProperty('alkarnaVersionName').getOrElse('1.0.33')
 // Public deployment metadata, confirmed by the owner from the current service export.
@@ -53,16 +54,16 @@ android {
  if (trial) {
   if (servicePublic.CONTATOOLS_ORIGIN != 'https://www.alkarne.online') throw new GradleException('Check the trial site with the owner before changing it.')
   buildTypes.debug {
-   applicationIdSuffix '.v10trial'
-   versionNameSuffix '-v10trial'
+   applicationIdSuffix(trial12 ? '.v12trial' : '.v10trial')
+   versionNameSuffix(trial12 ? '-v12trial' : '-v10trial')
    buildConfigField 'boolean', 'V7_TRIAL', 'true'
    buildConfigField 'String', 'ALKARNA_V7_ORIGIN', groovy.json.JsonOutput.toJson(servicePublic.CONTATOOLS_ORIGIN)
    // No legacy administration or backup destination in the trial.
    buildConfigField 'String', 'CONTATOOLS_ORIGIN', '""'
   }
   sourceSets.debug.manifest.srcFile('src/v7trial/AndroidManifest.xml')
-  sourceSets.debug.res.srcDir('src/v7trial/res')
-  sourceSets.test.java.srcDir('src/v7trialTest/java')
+  sourceSets.debug.res.srcDir(trial12 ? 'src/v12trial/res' : 'src/v7trial/res')
+  sourceSets.test.java.srcDir(trial12 ? 'src/v12trialTest/java' : 'src/v7trialTest/java')
  }
  // Isolated40-upgrade fixture: old release workflows never compile or discover it.
  if (providers.gradleProperty('alkarnaParity0130Tests').map { it.toBoolean() }.getOrElse(false)) {

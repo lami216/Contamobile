@@ -65,19 +65,45 @@ function enqueue(tx,link,prev,next,revision){
     const id=key+String(revision).padStart(16,'0')+':'+String(i++).padStart(8,'0')+':'+event.id;
     meta.add({id,event});
   }
+  return i;
 }
 export function queueMirror(tx,prev,next,revision){
-  const link=binding();if(link&&String(next.originId)===link.local)enqueue(tx,link,String(prev?.originId)===link.local?prev:null,next,revision);
+  const link=binding();
+  if(link&&String(next.originId)===link.local&&enqueue(tx,link,String(prev?.originId)===link.local?prev:null,next,revision)){
+    // Upload only after the transaction commits. Local accounting never waits for the network.
+    tx.addEventListener('complete',()=>watchers.get(tx.db.name)?.kick(),{once:true});
+  }
 }
 const watchers=new Map();
 export function startMirror(db){
-  const link=binding();if(!link||watchers.get(db.name)===link)return;
-  let busy=false,seeded=false;
+  const link=binding();if(!link)return;
+  const existing=watchers.get(db.name);
+  if(existing?.link===link&&existing.db===db)return;
+  existing?.stop();
   const key=prefix(link);
-  const run=async()=>{
-    if(binding()!==link){clearInterval(timer);globalThis.removeEventListener?.('online',run);return}if(busy)return;
-    if(!db.db){watchers.delete(db.name);clearInterval(timer);globalThis.removeEventListener?.('online',run);return}
-    busy=true;
+  let timer,busy=false,pending=false,seeded=false,failures=0;
+  const current=()=>db.db&&binding()===link&&watchers.get(db.name)===watcher;
+  const online=()=>globalThis.navigator?.onLine!==false;
+  function stop(){
+    clearTimeout(timer);
+    if(watchers.get(db.name)===watcher)watchers.delete(db.name);
+    globalThis.removeEventListener?.('online',run);
+  }
+  function schedule(delay){
+    clearTimeout(timer);
+    timer=setTimeout(run,delay);
+  }
+  function kick(){
+    if(!current())return stop();
+    if(pending||failures||!online())return;
+    pending=true;
+    if(!busy)schedule(350);
+  }
+  async function run(){
+    if(!current())return stop();
+    if(busy){pending=true;return}
+    clearTimeout(timer);
+    pending=false;busy=true;
     try{
       if(!seeded){
         seeded=await db.run(['meta','snapshots'],'readwrite',(tx,done,abort,guard)=>{
@@ -96,23 +122,42 @@ export function startMirror(db){
           });
         });
       }
-      if(!seeded||globalThis.navigator?.onLine===false)return;
+      if(!seeded||!online())return;
       for(let n=0;n<10;n++){
         const rows=await db.run(['meta'],'readonly',(tx,done,abort,guard)=>{
           const req=tx.objectStore('meta').getAll(IDBKeyRange.bound(key,key+'\uffff'),50);
           req.onsuccess=guard(()=>done(req.result));
         });
-        if(!rows.length||binding()!==link)break;
-        while(rows.length>1&&new TextEncoder().encode(JSON.stringify(rows)).length>1500000)rows.pop();
+        if(!rows.length){failures=0;break}
+        if(!current()||!online())break;
+        // Budget each event once, even for a long invoice. Always preserve queue order.
+        let bytes=2;
+        const encoder=new TextEncoder();
+        for(let i=0;i<rows.length;i++){
+          bytes+=encoder.encode(JSON.stringify(rows[i].event)).length+1;
+          if(i&&bytes>1500000){rows.length=i;break}
+        }
         const response=await link.push(rows.map(r=>r.event));
         const accepted=new Set(response.accepted||[]);
-        if(!rows.every(r=>accepted.has(r.event.id)))break;
+        if(!rows.every(r=>accepted.has(r.event.id)))throw Error('Incomplete acknowledgement');
+        if(!current())return;
         await db.run(['meta'],'readwrite',tx=>{for(const r of rows)tx.objectStore('meta').delete(r.id)});
+        failures=0;
+        if(n===9)pending=true;
       }
-    }catch{ /* An interrupted request keeps the original IDs for safe retry. */ }
-    finally{busy=false}
-  };
-  const timer=setInterval(run,30000);watchers.set(db.name,link);
+    }catch{
+      // Retain original event IDs on timeout or partial acknowledgement.
+      failures=Math.min(failures+1,5);
+    }finally{
+      busy=false;
+      if(!current())stop();
+      else if(!online())schedule(30000);
+      else if(failures)schedule(Math.min(30000,2000*2**(failures-1)));
+      else schedule(pending?350:30000);
+    }
+  }
+  const watcher={link,db,kick,stop};
+  watchers.set(db.name,watcher);
   globalThis.addEventListener?.('online',run);
   run();
 }

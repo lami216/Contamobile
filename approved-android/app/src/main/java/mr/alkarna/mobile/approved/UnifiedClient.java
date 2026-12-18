@@ -13,6 +13,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.SecureRandom;
+import java.net.SocketTimeoutException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -23,6 +27,11 @@ import javax.net.ssl.HttpsURLConnection;
 final class UnifiedClient {
     private static final String ALIAS="alkarna.unified.v7";
     private static final String SITE=BuildConfig.ALKARNA_V7_ORIGIN;
+    // A socket read timeout alone cannot bound a stalled write or trickling response.
+    private static final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1,r->{
+        Thread t=new Thread(r,"ContaV7Deadline");t.setDaemon(true);return t;
+    });
+    static { deadlines.setRemoveOnCancelPolicy(true); }
     private final SharedPreferences prefs;
     private final DeviceLicense license;
     private JSONObject proposal;
@@ -63,9 +72,14 @@ final class UnifiedClient {
         byte[] data=body.toString().getBytes(StandardCharsets.UTF_8);
         if(data.length>2097152)throw new IOException("Too large");
         HttpsURLConnection c=(HttpsURLConnection)new URL(SITE+"/v7/"+route).openConnection();
-        c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(12000);c.setReadTimeout(20000);
+        boolean login="device/login".equals(route);
+        c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+        c.setConnectTimeout(login?8000:12000);c.setReadTimeout(login?12000:20000);
         c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
         c.setFixedLengthStreamingMode(data.length);
+        long limit=login?15000L:30000L;
+        long expires=android.os.SystemClock.elapsedRealtime()+limit;
+        ScheduledFuture<?> deadline=deadlines.schedule(c::disconnect,limit,TimeUnit.MILLISECONDS);
         try{
             try(OutputStream stream=c.getOutputStream()){stream.write(data);}
             int code=c.getResponseCode();
@@ -77,8 +91,9 @@ final class UnifiedClient {
                 byte[] chunk=new byte[8192];
                 for(int read;(read=in.read(chunk))!=-1;){if(buffer.size()+read>256*1024)throw new IOException("Invalid reply");buffer.write(chunk,0,read);}
             }
+            if(android.os.SystemClock.elapsedRealtime()>=expires)throw new SocketTimeoutException();
             return new JSONObject(buffer.toString("UTF-8"));
-        }finally{c.disconnect();}
+        }finally{deadline.cancel(false);c.disconnect();}
     }
     private JSONObject error(String text) throws Exception{return new JSONObject().put("error",text);}
     private JSONObject binding() throws Exception{return new JSONObject(prefs.getString("link:"+SITE,"{}"));}

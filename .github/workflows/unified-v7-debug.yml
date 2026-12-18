@@ -1,4 +1,4 @@
-name: V7 Android isolated trial
+name: V7 Android isolated trial V12
 on:
   push:
     branches: [dev/conta-unified-v7-20261217]
@@ -26,11 +26,15 @@ jobs:
           gradle-version: '8.13'
           cache-disabled: true
       - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test scripts/mobile-sync.test.mjs
       - name: Verify pinned runtime and package assets
         run: python3 scripts/prepare-approved-android.py
       - name: Check the fixed V7 site and build an isolated debug APK
         run: |
-          gradle -p approved-android -PalkarnaV7Trial=true --no-daemon \
+          gradle -p approved-android -PalkarnaV12Trial=true --no-daemon \
             :app:testDebugUnitTest --tests 'mr.alkarna.mobile.approved.UnifiedTrialTest' :app:assembleDebug
       - name: Verify trial identity, debug signer, and assets
         run: |
@@ -38,9 +42,9 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           src=approved-android/app/build/outputs/apk/debug/app-debug.apk
           "$tools/aapt" dump badging "$src" > badging.txt
-          grep -F "package: name='mr.alkarna.mobile.approved.v10trial'" badging.txt
-          grep -F "application-label:'الكرنه · تجربة V10'" badging.txt
-          grep -F "application-label-fr:'AlKarna · Essai V10'" badging.txt
+          grep -F "package: name='mr.alkarna.mobile.approved.v12trial'" badging.txt
+          grep -F "application-label:'الكرنه · تجربة V12'" badging.txt
+          grep -F "application-label-fr:'AlKarna · Essai V12'" badging.txt
           grep -F 'application-debuggable' badging.txt
           "$tools/aapt" dump xmltree "$src" AndroidManifest.xml > manifest.txt
           if grep -E 'android.app.shortcuts|RecoverySupportActivity|CloudBackupJobService' manifest.txt; then exit 1; fi
@@ -49,6 +53,8 @@ jobs:
           grep -F 'certificate SHA-256 digest' signer.txt
           unzip -p "$src" assets/approved/activation.js > activation.js
           cmp activation.js approved-runtime/activation.js
+          unzip -p "$src" assets/approved/v7-events.js > packaged-v7-events.js
+          cmp packaged-v7-events.js approved-runtime/v7-events.js
           python3 - "$src" <<'PY'
           import sys, zipfile
           host = "https://www.alkarne.online".encode()
@@ -66,13 +72,13 @@ jobs:
           print("Verified native V7 origin and no retired service endpoint in the APK")
           PY
           mkdir trial
-          cp "$src" trial/AlKarna-Android-Version-10-Trial.apk
+          cp "$src" trial/AlKarna-Android-Version-12-Trial.apk
           cd trial
           sha256sum *.apk | tee SHA256SUMS.txt
       - name: Save trial APK and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: AlKarna-Android-Version-10-Trial
+          name: AlKarna-Android-Version-12-Trial
           path: trial/
           if-no-files-found: error
           compression-level: 0

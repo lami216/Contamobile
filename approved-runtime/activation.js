@@ -88,6 +88,7 @@
    const status=$('v7-status');
    if(!username||!password||username==='0000'){status.textContent=t('أدخل اسم المستخدم وكلمة المرور','Saisissez votre identifiant et votre mot de passe');return}
    if(!NativeHost.v7Configured?.()){status.textContent=t('الخادم غير مهيأ لهذه النسخة','Serveur non configuré');return}
+   if(navigator.onLine===false){status.textContent=t('الاتصال مقطوع. أعد المحاولة بعد عودته.','Hors ligne. Réessayez après reconnexion.');return}
    status.textContent=t('جارٍ التحقق…','Vérification…');
    busy=true;$('v7-submit').disabled=true;
    try{
