@@ -487,7 +487,10 @@ sheet=function(){
 };
 act=function(action){
  if(action!=='save-product')return productEditorAct(action);
- const f=form(),edit=modal==='productedit',name=f.name?.trim(),price=Number(f.price),cost=Number(f.cost),packing=v7Commerce.productValues(f,edit),qty=packing.qty,warehouse=f.openingWarehouse;
+ const f=form(),edit=modal==='productedit',name=f.name?.trim(),price=Number(f.price),cost=Number(f.cost),warehouse=f.openingWarehouse;
+ let packing;
+ try{packing=v7Commerce.productValues(f,edit)}catch(problem){return error(problem.message)}
+ const qty=packing.qty;
  if(!name)return error('أدخل اسم المنتج');
  if(!f.price?.trim()||!f.cost?.trim()||![price,cost].every(n=>Number.isFinite(n)&&n>=0&&n<=1e14))return error('أدخل سعر بيع وسعر شراء صحيحين');
  if(!edit&&(!Number.isSafeInteger(qty)||qty<0))return error('رصيد البداية يجب أن يكون عددًا صحيحًا غير سالب');
