@@ -71,8 +71,17 @@ try{
    assert.equal(nameExport.collections.documents.find(row=>row.id===sourceDocument.id).lines.find(row=>row.id===sourceLine.id).description,historicalName);
    assert.equal(JSON.stringify(restorePayload),originalRestore);await command(page,'close');
    checks.push(language+' actual canonical restore protects long catalogue names and distinct saved historical labels through cold reopen and real business export');
-   await command(page,'go:reports');assert.equal(await page.evaluate(()=>Object.keys(browseReports).length),9);assert.equal(await page.evaluate(()=>Object.hasOwn(browseReports,'profit')),false);assert.equal(await page.locator('[data-action^="site:feature:report-metric:"]').count()>0,true);
-   checks.push(language+' nine Desktop report destinations retain overview metric drilldowns');assert.deepEqual(errors,[]);
+   await command(page,'go:reports');
+   const desktopReports=['overview','sales','purchases','product-sales','stock','debts','party-ledger','financial','expenses'];
+   const destinations=await page.evaluate(()=>Object.keys(browseReports));
+   assert.deepEqual(destinations.sort(),[...desktopReports,'changes','performance'].sort());
+   for(const key of ['changes','performance']){
+    await command(page,'report:'+key);
+    assert(await page.locator('.v7-panel').first().isVisible(),key+' must render a visible report');
+   }
+   await command(page,'report:overview');
+   assert.equal(await page.evaluate(()=>Object.hasOwn(browseReports,'profit')),false);assert.equal(await page.locator('[data-action^="site:feature:report-metric:"]').count()>0,true);
+   checks.push(language+' all nine Desktop reports plus V7 changes and performance retain overview metric drilldowns');assert.deepEqual(errors,[]);
   }finally{await context.close()}
  }
  await mkdir(out,{recursive:true});await writeFile(new URL('business-interchange-ux.json',out),JSON.stringify({source:'2327ccc',checks,passed:checks.length},null,2));console.log(JSON.stringify({checks:checks.length,passed:checks.length}));

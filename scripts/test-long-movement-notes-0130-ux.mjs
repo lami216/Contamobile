@@ -25,6 +25,14 @@ try{
    await page.goto('http://127.0.0.1:'+server.address().port+'/?lang='+language);await page.waitForFunction(()=>document.documentElement.dataset.runtimeState==='ready');await fields(page,{name:'مالك',shop:'تدقيق النص',username:'owner',password:'1234'},'#site-auth-form');await action(page,'site:setup');await page.locator('.nav').waitFor();await page.waitForFunction(()=>!karnaPersistenceBusy());await action(page,'appearance:'+appearance);
    await action(page,'go:accounts');await action(page,'open:account');await fields(page,{name:'مصرف',balance:200});await action(page,'save-account');await noError(page);const bankId=await page.evaluate(()=>S.accounts.at(-1).id),partyIds={};
    for(const type of ['customer','supplier']){await action(page,'go:parties');await page.evaluate(type=>{partyType=type;},type);await action(page,'open:party');await fields(page,{name:type==='customer'?'العميل':'المورد',phone:''});await action(page,'save-party');await noError(page);partyIds[type]=await page.evaluate(()=>S.parties.at(-1).id);}
+   // V7 writes an independent opening deposit before the seven manual movements.
+   const opening=(await state(page)).records.filter(r=>r.openingAccountInitial===true);
+   assert.equal(opening.length,1);
+   assert.equal(opening[0].kind,'deposit');
+   assert.equal(opening[0].account,bankId);
+   assert.equal(opening[0].total,200);
+   assert.equal(Object.hasOwn(opening[0],'note'),false);
+   const clearedIds=[];
    for(const kind of ['deposit','withdraw','cashtransfer','customer:receive','customer:pay','supplier:receive','supplier:pay']){
     const isParty=kind.includes(':'),[type,direction]=kind.split(':'),note=text(language,kind,'أصل'),changed=text(language,kind,'تعديل');assert.equal(note.length,4000);assert.equal(changed.length,4000);
     await action(page,'open:'+(isParty?'receive':kind));if(isParty){await fields(page,{partyType:type,direction});await action(page,'cash:change');await fields(page,{party:partyIds[type]});}
@@ -32,9 +40,17 @@ try{
     await action(page,isParty?'post-party':'post-cash');await noError(page);const id=await page.evaluate(()=>selected),before=await state(page);assert.equal(before.records.find(r=>r.id===id).note,note);const financialBefore=financial(before),count=before.records.length;
     await action(page,'source:'+id);await fields(page,{note:changed});await action(page,isParty?'post-party':'post-cash');await noError(page);let saved=await state(page);assert.equal(saved.records.find(r=>r.id===id).note,changed);assert.equal(saved.records.length,count);assert.equal(financial(saved),financialBefore);
     const roundTrip=await page.evaluate(async id=>{const{createDesktopBusinessBackup}=await import('./desktop-backup-export.js'),{desktopToMobileState}=await import('./desktop-state-862.js');const exported=createDesktopBusinessBackup(structuredClone(S)),document=exported.backup.collections.documents.find(d=>d.mobileSource?.id===id),restored=desktopToMobileState(JSON.parse(JSON.stringify(exported)));return {exported:document.note,restored:restored.records.find(r=>r.desktopId===document.id).note};},id);assert.deepEqual(roundTrip,{exported:changed,restored:changed});
-    await reload(page);assert.equal((await state(page)).records.find(r=>r.id===id).note,changed);await action(page,'source:'+id);assert.equal(await page.locator('#sheet-form [name=note]').inputValue(),changed);await fields(page,{note:''});await action(page,isParty?'post-party':'post-cash');await noError(page);saved=await state(page);assert.equal(saved.records.find(r=>r.id===id).note,null);assert.equal(financial(saved),financialBefore);cases.push(language+' '+kind+' 4000-character post, edit, exact exchange, cold reopen and explicit clear');console.log('PASS '+cases.at(-1));
+    await reload(page);assert.equal((await state(page)).records.find(r=>r.id===id).note,changed);await action(page,'source:'+id);assert.equal(await page.locator('#sheet-form [name=note]').inputValue(),changed);await fields(page,{note:''});await action(page,isParty?'post-party':'post-cash');await noError(page);saved=await state(page);assert.equal(saved.records.find(r=>r.id===id).note,null);clearedIds.push(id);assert.equal(financial(saved),financialBefore);cases.push(language+' '+kind+' 4000-character post, edit, exact exchange, cold reopen and explicit clear');console.log('PASS '+cases.at(-1));
    }
-   await reload(page);assert((await state(page)).records.filter(r=>['deposit','withdraw','transfer','receive','pay'].includes(r.kind)).every(r=>r.note===null));assert.deepEqual(errors,[]);
+   await reload(page);
+   const movements=(await state(page)).records.filter(r=>['deposit','withdraw','transfer','receive','pay'].includes(r.kind));
+   assert.equal(movements.length,8,'The opening and seven manual postings must appear once each');
+   assert.deepEqual(movements.filter(r=>r.openingAccountInitial===true),opening,'Opening deposit is immutable');
+   const manual=movements.filter(r=>r.id!==opening[0].id);
+   assert.equal(new Set(clearedIds).size,7);
+   assert.deepEqual(manual.map(r=>r.id).sort(),clearedIds.slice().sort());
+   assert(manual.every(r=>r.note===null),'Every explicitly cleared note stays null on cold reopen');
+   assert.deepEqual(errors,[]);
   }finally{await context.close();}
  }
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
