@@ -2,8 +2,10 @@ import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:asser
 import {invoiceDocument} from '../approved-runtime/invoice-view.js';
 let engine=fs.readFileSync('approved-runtime/engine.js','utf8').split("document.addEventListener('click'")[0];
 engine=engine.replace(/const form=[^\r\n]*/,"const form=()=>inputForm,error=t=>{lastError=t},toast=()=>{};\n");
-const c={inputForm:{},lastError:null,console,assert,structuredClone,crypto,document:{addEventListener(){},querySelector(){return null}},localStorage:{getItem(){return null}},matchMedia:()=>({matches:true})};
-vm.createContext(c);vm.runInContext(engine+'\nrender=()=>{};reset();',c);
+const c={inputForm:{},lastError:null,console,assert,structuredClone,crypto,document:{documentElement:{lang:'ar'},addEventListener(){},querySelector(){return null}},localStorage:{getItem(){return null}},matchMedia:()=>({matches:true})};
+vm.createContext(c);
+vm.runInContext(engine+'\nrender=()=>{};reset();',c);
+vm.runInContext(fs.readFileSync('approved-runtime/v7-commerce.js','utf8'),c,{filename:'v7-commerce.js'});
 vm.runInContext(`
 const supplier=S.parties.find(p=>p.type==='supplier');
 for(const kind of ['sale','purchase','pay','receive']){
