@@ -22,3 +22,31 @@
 .v7-pie>div:first-child bdi{background:var(--surface);border-radius:50%;width:68%;aspect-ratio:1;display:grid;place-items:center;font-size:12px;overflow-wrap:anywhere}
 .v7-pie i{width:8px;height:12px;border-radius:2px}
 .v7-pie .v7-line{font-size:12px;padding:4px 0}
+
+/* Keep a document and both sides of its balance on one phone screen. */
+.v7-ledger-unit{margin:4px 2px 7px;color:var(--muted);font-size:12px}
+.phone .feature-report-table.v7-ledger{border:1px solid var(--line);border-radius:var(--radius);min-width:0}
+.phone .v7-ledger .register-scroll{max-height:min(64vh,620px);overflow:auto}
+.phone .v7-ledger .register-table,.phone .v7-ledger :is(thead,tbody){display:block;white-space:normal}
+.phone .v7-ledger thead{position:sticky;top:0;z-index:2}
+.phone .v7-ledger tr{display:grid;grid-template-columns:2rem calc(33.3333% - 2rem) repeat(2,calc(100% / 6)) minmax(0,1fr);align-items:stretch}
+.phone .v7-ledger .register-table tr>:is(th,td){position:static;width:auto;min-width:0;max-width:none;height:auto;white-space:normal;overflow-wrap:anywhere;text-align:start;padding:6px 5px;line-height:1.45;font-size:12px;font-variant-numeric:tabular-nums}
+.phone .v7-ledger .register-table tr>:first-child{grid-column:span 1;text-align:center!important;padding-inline:1px;font-size:10px}
+.phone .v7-ledger tr>:nth-child(2){grid-column:span 2}
+.phone .v7-ledger tr>:nth-child(3){grid-column:span 2;border-inline-end:0!important}
+.phone .v7-ledger tr>:nth-child(4),.phone .v7-ledger tr>:nth-child(5){grid-column:span 2}
+.phone .v7-ledger tr>:nth-child(n+4){;text-align:center!important;font-weight:700}
+.phone .v7-ledger .register-table th{padding:0 3px}
+.phone .v7-ledger .column-sort{min-height:44px;width:100%;font-size:12px}
+.phone .v7-ledger small{font-size:11px}
+.phone .v7-ledger [data-movement-statement]{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+.phone .v7-ledger td [data-signed-balance]{font-size:13px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:365px){.phone .v7-ledger td [data-signed-balance]{font-size:11px}.phone .v7-ledger .register-table tr>td:nth-child(n+4){padding-inline:2px}}
+.phone .v7-ledger .credit{color:var(--accent)}
+.phone .v7-ledger .debit{color:var(--danger,var(--ink))}
+.phone .v7-ledger tr[data-action]:active{background:var(--soft)}
+.v7-event{padding:10px 0;border-top:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+.v7-event strong{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.v7-event small{margin-top:3px;font-size:12px}
+.v7-event .v7-date-alert{color:var(--accent)}
+.v7-event .v7-detail{margin-top:5px;font-size:12px;font-variant-numeric:tabular-nums}

@@ -1,3 +1,4 @@
+import {shopDayAt,cutoffFor} from './shop-day.js';
 // Accounting contract: offline-conta bdcdf2d, lib/party-opening.ts.
 // Native openings add a signed net contribution; legacy opening baselines are never replayed.
 export const PARTY_OPENING_VERSION=1;
@@ -129,6 +130,7 @@ export function partyOpeningCommand(state,input,context={}){
   if(!Number.isSafeInteger(id)||id<=0||candidate.records.some(r=>r.id===id))fail('معرّف رصيد البداية غير صالح',409);
   beforeParty=clone(party);effect=apply(party,saved.contribution,now);reason=detail;
   record={id,number:'POB-'+id,kind:'party-opening',status:'posted',revision:0,revisions:[],date:occurredAt.slice(0,10),time:occurredAt.slice(11,16),occurredAt,createdAt:now,party:party.id,partyName:party.name,partyType:party.type,account:null,warehouse:null,title:'رصيد بداية الحساب',note:detail,total:saved.amount,paid:0,due:0,cashAmount:0,lines:[],partyOpeningVersion:PARTY_OPENING_VERSION,partyOpeningDirection:saved.direction,partyOpeningAmount:saved.amount,partyOpeningContribution:saved.contribution,partyBalanceDelta:saved.contribution};
+  if(!input.occurredAt){record.dayCutoff=cutoffFor(state);record.businessDate=record.date=shopDayAt(new Date(now),record.dayCutoff);record.recordedAt=now;}
   candidate.records.unshift(record);
  }else{
   ({record,party}=original(candidate,input));beforeRecord=clone(record);beforeParty=clone(party);reason=note(input.reason);

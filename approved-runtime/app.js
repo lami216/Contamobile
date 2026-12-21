@@ -1,3 +1,4 @@
+import {shopDayAt,cutoffFor} from './shop-day.js';
 import {startMirror} from './v7-events.js';
 async function mobileBinding(){
  if(!window.NativeHost?.v7Configured?.()||!actor||!S.originId)return;
@@ -70,7 +71,7 @@ const isPersistenceBusy=()=>busy||accountingResetBusy||ownerRecoveryBusy;
 globalThis.karnaPersistenceBusy=isPersistenceBusy;
 globalThis.karnaSavePosDraft=()=>savePosDraft();
 let baseAct=act,baseRender=render,baseEffect=invoiceEffect,baseSheet=sheet,baseUtility=utility,baseSettings=settings,baseInvoice=invoice,baseProduct=productDetail,baseAccount=accountDetail,baseHome=home,baseNewRecord=newRecord;
-const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const today=()=>shopDayAt(new Date(),cutoffFor(S));
 const time=()=>new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
 const roleNames={owner:'مالك',manager:'مدير',accountant:'محاسب',sales:'بيع فقط',custom:'مخصص'};
 const publicUser=u=>({id:u.id,name:u.name,username:u.username,role:u.role,active:u.active,capabilities:u.capabilities});
@@ -150,7 +151,7 @@ function partyMetricSourceMarkup(){
 invoiceEffect=function(record,sign){applyRecordEffect(S,record,sign);syncStock()};
 newRecord=function(kind){const result=baseNewRecord(kind);if(!editingId){result.date=today();result.time=time()}return result};
 inPeriod=function(r){if(period==='all')return true;const date=r.date||today();return period==='today'?date===today():date>=dateFrom&&date<=dateTo};
-home=function(){return baseHome().replace('الأحد، 4 أكتوبر',new Date().toLocaleDateString(localeTag(),{weekday:'long',day:'numeric',month:'long'}))};
+home=function(){return baseHome().replace('الأحد، 4 أكتوبر',new Date(today()+'T12:00:00').toLocaleDateString(localeTag(),{weekday:'long',day:'numeric',month:'long'}))};
 settings=function(){return baseSettings().replace('العربية · معاينة RTL',(localStorage.getItem('alkarna-site-language')||'ar')==='fr'?'Français · LTR':'العربية · RTL')+`<div class="data-toolbar"><button data-action="site:audit">سجل النشاط</button><button data-action="site:archived">المؤرشفات</button></div>`+`<div class="app-session"><div><strong>${esc(actor?.name||'')}</strong><small> · ${roleNames[actor?.role]||''}</small></div><button data-action="site:logout">تسجيل الخروج</button></div>`};
 const sellerSettings=settings;
 settings=function(){return sellerSettings()+section('الدعم والمساعدة')+listMenu([['تواصل مع الدعم','واتساب أو اتصال · 49823328','support','site:support'],...(window.NativeHost?.v7Configured?.()&&actor?.role==='owner'?[['حساب الخادم','طلب اعتماد هذا الجهاز','shield','site:online'],...(globalThis.ContaMirror?[['إيقاف المتابعة','إيقاف الرفع إلى الخادم','shield','site:unlink']]:[])]:[]),...(window.NativeHost?[['ترخيص الجهاز','كود الجهاز وحالة التفعيل','shield','site:activation']]:[])])};
@@ -250,6 +251,15 @@ async function boot(){
 }
 let localeUpdateQueued=false;
 if(typeof MutationObserver!=='undefined')new MutationObserver(()=>{if(appLanguage()!=='fr'||localeUpdateQueued)return;localeUpdateQueued=true;queueMicrotask(()=>{localeUpdateQueued=false;const root=document.querySelector('#phone');if(root)translateUi(root)})}).observe(document.querySelector('#phone'),{subtree:true,childList:true,characterData:true});
+let displayedDay='';
+function refreshShopDay(){
+ if(!ready||!actor||isPersistenceBusy())return;
+ const day=today();
+ if(period==='today')dateFrom=dateTo=day;
+ if(day===displayedDay||modal||!['home','reports','records'].includes(view)||document.activeElement?.matches?.('input,textarea,select'))return;
+ displayedDay=day;render();
+}
+setInterval(refreshShopDay,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshShopDay()});
 const features=installFeatures({
  get siteAction(){return siteAction},set siteAction(value){siteAction=value},
  get permissionFor(){return permissionFor},set permissionFor(value){permissionFor=value},

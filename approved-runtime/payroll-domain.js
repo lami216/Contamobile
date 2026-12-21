@@ -1,7 +1,8 @@
+import {shopDayAt,cutoffFor} from './shop-day.js';
 import {statementNote,movementStatement} from './movement-statement.js';
 /** Offline main build 879 / 0.1.25, 8a6cb072c411ee698f3ca5a0f1943be80ccd2955.
  * Pure mobile adapter; no network, storage, UI or permission side effects.
- * Desktop payroll/calendar/validation code below is transpiled without semantic edits.
+ * Mobile calendar applies the store cutoff. Actual audit times remain untouched.
  */
 import {sha256Hex as sha256} from './accounting-hash.js';
 const randomUUID = () => globalThis.crypto.randomUUID();
@@ -49,7 +50,7 @@ function day(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input) || !Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== input || Number(input.slice(0, 4)) < 1900) throw fail("التاريخ غير صالح");
     return input;
 }
-const today = (now)=>day(now.toISOString().slice(0, 10));
+const today = (now, db)=>day(db?.shopDate??now.toISOString().slice(0, 10));
 const iso = (date)=>`${date}T12:00:00.000Z`;
 function interval(value) {
     const months = Number(value ?? 1);
@@ -267,8 +268,8 @@ async function accrueEmployee(db, employee, asOf, now, context) {
     };
 }
 export async function accrueDueEmployees(db, session, options = {}) {
-    const now = options.now ?? new Date(), asOf = day(options.asOf ?? today(now));
-    if (asOf > today(now)) throw fail("لا يمكن اعتماد استحقاق قبل حلول تاريخه");
+    const now = options.now ?? new Date(), asOf = day(options.asOf ?? today(now, db));
+    if (asOf > today(now, db)) throw fail("لا يمكن اعتماد استحقاق قبل حلول تاريخه");
     return atomic(db, session, async ()=>{
         const employees = await db.collection("employees").find({
             isArchived: {
@@ -410,11 +411,11 @@ async function saveEmployeeOpening(db, employee, input, now, previous) {
     const direction = input.direction ?? previous?.employeeOpeningDirection;
     if (direction !== "payable" && direction !== "receivable") throw fail("اختر لنا أو علينا لرصيد بداية العامل");
     if (ledger.documents.some((document)=>document.kind === "employee-opening" && document.status === "posted" && document.id !== previous?.id)) throw fail("يوجد رصيد بداية معتمد للعامل؛ عدّله أو ألغِه أولًا", 409);
-    const date = day(input.occurredAt ?? previous?.businessDate ?? today(now));
+    const date = day(input.occurredAt ?? previous?.businessDate ?? today(now, db));
     const bounds = [
-        today(now),
+        today(now, db),
         ...ledger.documents.filter((document)=>document.kind !== "employee-opening").map((document)=>day(document.businessDate)),
-        ...periods(employee, today(now)).map((period)=>period.dueDate)
+        ...periods(employee, today(now, db)).map((period)=>period.dueDate)
     ];
     if (bounds.some((bound)=>date > bound)) throw fail("تاريخ رصيد البداية يجب ألا يتجاوز اليوم أو أول حركة أو استحقاق للعامل", 409);
     const note = input.note === undefined ? text(previous?.note) : text(input.note);
@@ -542,7 +543,7 @@ export function repairLegacyPayrollResume(employee, documents, events) {
     };
 }
 async function paymentDate(db, input, employee, now, previous) {
-    const date = day(input.occurredAt ?? today(now));
+    const date = day(input.occurredAt ?? today(now, db));
     assertAfterOpening(await db.collection("documents").find({
         employeeId: employee.id,
         kind: "employee-opening",
@@ -575,7 +576,7 @@ async function paymentDate(db, input, employee, now, previous) {
         }).toArray();
         historical = withdrawals.some((document)=>employeePaymentDirection(document) === "withdraw" && document.businessDate <= date && correctedHistoricalPayment(employee, document, events));
     }
-    if (date < employee.startDate && !historical || date > today(now)) throw fail("تاريخ الدفع يجب أن يكون بين بداية عمل الموظف واليوم");
+    if (date < employee.startDate && !historical || date > today(now, db)) throw fail("تاريخ الدفع يجب أن يكون بين بداية عمل الموظف واليوم");
     return date;
 }
 async function postPayment(db, session, employee, input, now, previous) {
@@ -864,7 +865,7 @@ async function correctEmployeeSchedule(db, employee, input, asOf, now) {
 }
 export async function handlePayrollCommand(db, session, input, now = new Date()) {
     return atomic(db, session, async (activeSession)=>{
-        const type = text(input.type), asOf = today(now);
+        const type = text(input.type), asOf = today(now, db);
         if (type === "employee-accrual.sync") return accrueDueEmployees(db, activeSession, {
             asOf,
             now
@@ -1628,6 +1629,14 @@ function mobileDatabase(state, now, actor) {
                 subtitle: document.kind === 'employee-opening' ? 'رصيد بداية عامل' : document.kind === 'employee-closure' ? 'إقفال حساب عامل' : document.kind === 'employee-accrual' ? 'استحقاق عامل' : employeePaymentDirection(document) === 'deposit' ? 'إيداع من العامل' : 'سحب العامل',
                 paid: Number(document.paidTotal ?? 0), due: Number(document.dueTotal ?? 0), voided: document.status === 'voided',
                 account: document.paymentMethod == null ? null : state.accounts.find(a => String(a.id) === String(document.paymentMethod) || String(a.code) === String(document.paymentMethod))?.id ?? null };
+            if(previous){
+                record.time=previous.time||record.time;
+                if(previous.dayCutoff)record.dayCutoff=previous.dayCutoff;
+                if(previous.recordedAt)record.recordedAt=previous.recordedAt;
+            }else{
+                record.time=[now.getHours(),now.getMinutes()].map(n=>String(n).padStart(2,'0')).join(':');
+                record.recordedAt=now.toISOString();record.dayCutoff=cutoffFor(state);
+            }
             if (index < 0) state.records.unshift(record); else state.records[index] = record;
             return;
         }
@@ -1654,7 +1663,7 @@ function mobileDatabase(state, now, actor) {
         if (index < 0) state[key].push(saved); else state[key][index] = saved;
     };
     return {
-        now,
+        now, shopDate: shopDayAt(now,cutoffFor(state)),
         native: { inTransaction: true, exec(command) {
             const point = command.split(' ').at(-1);
             if (command.startsWith('SAVEPOINT ')) points.set(point, copy(state));

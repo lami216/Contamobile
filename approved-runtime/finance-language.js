@@ -1,4 +1,5 @@
 export const financeTranslations={
+ 'الرصيد قبل':'Solde avant', 'الرصيد بعد':'Solde après', 'التغيير':'Variation', 'نوع العملية':'Opération', 'ملاحظات الحركة':'Notes des mouvements', 'رقم المستند':'N° de pièce', 'الطرف':'Tiers', 'وسيلة الدفع':'Moyen de paiement',
  'لا توجد إصلاحات مثبتة جديدة':'Aucune nouvelle réparation justifiée',
  'تم حفظ الإصلاحات المثبتة':'Réparations justifiées enregistrées',
  'تكلفة البيع من التكلفة المحفوظة أو المصدر التاريخي المثبت، ولا تؤخذ من سعر البطاقة الحالي.':'Le coût des ventes provient du coût enregistré ou d’une source historique justifiée, jamais du prix actuel de la fiche.',

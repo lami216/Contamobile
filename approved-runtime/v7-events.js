@@ -22,10 +22,20 @@ function project(state){
       packSize:r.packSize||1};
     if(group==='parties'||group==='accounts')return {label:clip(r.name),balance:numeric(r.balance)};
     if(group!=='records')return {label:clip(r.name)};
+    const method=id=>clip(accounts.get(String(id))||id);
+    const direction=r.kind==='return'?(r.returnParentKind==='purchase'?'in':'out'):
+      r.kind==='employee-payment'?(r.employeePaymentDirection==='deposit'?'in':'out'):
+      ['receive','deposit','collection'].includes(r.kind)?'in':['withdraw','pay'].includes(r.kind)?'out':'';
     const payments=r.v7Payments||((r.paid>0&&r.account!=null)?[{account:r.account,amount:r.paid}]:[]);
-    const tenders=payments.map(p=>({method:clip(accounts.get(String(p.account))||p.account),amount:p.amount}));
+    const tenders=payments.map(p=>({method:method(p.account),amount:p.amount}));
     if(r.due>0)tenders.push({method:'note',amount:r.due});
-    return {label:clip(r.title||r.kind),number:clip(r.number??r.id),day:r.date,total:numeric(r.total),paid:numeric(r.paid),due:numeric(r.due),
+    return {label:clip(r.title||r.kind),number:clip(r.number??r.id),day:r.businessDate||r.date,
+      ...(/^([01]\d|2[0-3]):[0-5]\d$/.test(r.dayCutoff)?{dayCutoff:r.dayCutoff}:{}),
+      ...(Number.isFinite(Date.parse(r.recordedAt))?{recordedAt:new Date(r.recordedAt).toISOString()}:{}),
+      ...(r.lateEntry===true?{lateEntry:true}:{}),...(r.manualDate===true?{manualDate:true}:{}),
+      total:numeric(r.total),paid:numeric(r.paid),due:numeric(r.due),
+      ...(r.kind==='transfer'&&r.account!=null&&r.to!=null?{fromMethod:method(r.account),toMethod:method(r.to)}:{}),
+      ...(direction?{direction}:{}),
       warehouse:clip(r.warehouse),...(tenders.length?{tenders}:{}),
       ...(r.costKnown!==false&&Number.isFinite(r.profit)?{profit:r.profit}:{}),
       ...(r.party!=null?{party:clip(parties.get(String(r.party)))}:{}),

@@ -51,14 +51,16 @@ export function assertAccountingDateSnapshot(row) {
 }
 
 /** Apply inside the same commit as the document. Undefined means no date edit. */
-export function accountingDateFields(row, previous, selectedDay, now = new Date()) {
+export function accountingDateFields(row, previous, selectedDay, now = new Date(), reviewed = false) {
  const invoice = invoiceKinds.has(row.kind);
  if (!invoice && !operationKinds.has(row.kind)) return {};
  const selected = selectedDay === undefined ? null : validAccountingDay(selectedDay);
  if (selectedDay !== undefined && !selected) throw dateError(invoice ? 'تاريخ الفاتورة غير صالح' : 'تاريخ الحركة المحتسب غير صالح');
  if (previous && invoice) {
-  if (selected && selected !== accountingDocumentDay(previous)) throw dateError('لا يمكن تغيير تاريخ الفاتورة بعد حفظها', 409);
-  return {};
+  if (!selected || selected === accountingDocumentDay(previous)) return {};
+  if (!reviewed) throw dateError('راجع تغيير تاريخ الفاتورة قبل الحفظ', 409);
+  // A correction changes only the accounting label. Never manufacture a legacy timestamp.
+  return {businessDate:selected,date:selected,updatedAt:now.toISOString()};
  }
  if (previous && (!selected || selected === accountingDocumentDay(previous))) return {};
  if (!Number.isFinite(+now)) throw dateError('وقت تسجيل الحركة غير صالح', 500);
@@ -79,7 +81,10 @@ export function operationDateSortKey(row) {
  const marked = row.invoiceDateVersion === 1 || row.operationDateVersion === 1;
  const actual = clock(row.recordedAt) ?? clock(row.occurredAt);
  if (!actual || !marked) return `${day}|${row.time ?? ''}|${row.occurredAt ?? ''}`;
- return `${day}|${localTime(actual)}.${String(actual.getMilliseconds()).padStart(3, '0')}|${actual.toISOString()}`;
+ const time=localTime(actual);
+ // 00:30 follows 23:59 for a shop that closes at 04:00.
+ const key=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row.dayCutoff)&&time.slice(0,5)<row.dayCutoff?String(actual.getHours()+24)+time.slice(2):time;
+ return `${day}|${key}.${String(actual.getMilliseconds()).padStart(3, '0')}|${actual.toISOString()}`;
 }
 
 /** Import projects the chosen day, without changing the original timestamp. */

@@ -34,10 +34,31 @@ export function installReportFeatures(api){
   return result;
  };
  const componentRows=data=>profitComponents(data,data.metrics[openedMetric]?.key).map(c=>{const value=c.value===null?'<b class="metric-count">'+esc(translateText('غير مؤكد'))+'</b>':money(c.value===0?0:c.value,'xs',c.value<0?'negative':''),attributes=`class="report-trace-component" data-report-component="${c.key}" data-value="${c.value===null?'':esc(c.value)}" data-value-known="${c.value!==null}"`;return c.static?`<div ${attributes}><span>${esc(c.label)}</span>${value}</div>`:`<button type="button" ${attributes} data-action="site:feature:report-component:${c.key}"><span>${esc(c.label)}</span>${value}${icon('arrow')}</button>`;}).join('');
+ function financialTable(data,rows){
+  const keys=['date','account','balanceBefore','balanceChange','balanceAfter'];
+  const headers=keys.map(k=>data.columns.find(c=>c.key===k).label);
+  const amount=(row,key)=>{
+   const value=row[key],direction=key==='balanceChange'&&value>0?'+':'';
+   return '<bdi dir="ltr" data-signed-balance="'+esc(value)+'" class="'+(value<0?'debit':direction?'credit':'')+'">'+direction+esc(formatNumber(value))+'</bdi>';
+  };
+  const html=reportSourceTable31(data.title,headers,rows,row=>{
+   const kind=translateText(row.kindLabel||documentLabels[row.kind]||row.kind);
+   const note=statementNote(row);
+   const date='<bdi dir="ltr">'+esc(translateText(row.date))+(row.time?' '+esc(row.time):'')+'</bdi>'+
+    '<small data-user-content dir="auto">'+esc(row.number)+'</small>';
+   const method='<bdi data-user-content>'+esc(row.account)+'</bdi> · '+esc(kind)+
+    (row.party?'<small data-user-content dir="auto">'+esc(row.party)+'</small>':'')+
+    (note?'<small data-movement-statement data-user-content dir="auto">'+esc(note)+'</small>':'');
+   return {action:reportAction(row),cells:[date,method,...keys.slice(2).map(key=>amount(row,key))]};
+  });
+  return '<div class="v7-ledger-unit">'+esc(translateText('العملة'))+' · '+esc(data.currency)+'</div>'+
+   html.replace('report-source-table','report-source-table feature-report-table v7-ledger');
+ }
  function table(data,sourceRows=data.rows){
-  const keys=data.currentStock?['product','quantity','value']:data.trace?['date','party','contribution']:data.salesByProduct?['product','quantity','total']:data.type==='party-ledger'?['date','number','change','balance']:data.type==='stock'?['product','kind','number','delta','after']:data.type==='financial'?['account','date','incoming','outgoing','balance']:data.type==='product-sales'?['product','quantity','total','profit']:data.type==='debts'?['party','receivable','payable']:['date','party','total','due'];
+  if(!data.trace&&data.type==='financial')return financialTable(data,sourceRows);
+  const keys=data.currentStock?['product','quantity','value']:data.trace?['date','party','contribution']:data.salesByProduct?['product','quantity','total']:data.type==='party-ledger'?['date','number','change','balance']:data.type==='stock'?['product','kind','number','delta','after']:data.type==='product-sales'?['product','quantity','total','profit']:data.type==='debts'?['party','receivable','payable']:['date','party','total','due'];
   const cols=keys.map(k=>data.columns.find(c=>c.key===k)).filter(Boolean),cell=(row,c)=>row[c.key]===null?esc(translateText('غير مؤكد')):c.format==='money'?money(row[c.key],'xs',row[c.key]<0?'negative':''):c.key==='kind'?esc(documentLabels[row[c.key]]||row[c.key]):esc(row[c.key]??'—');
-  return reportSourceTable31(data.title,cols.map(c=>c.label),sourceRows,row=>({action:reportAction(row),cells:cols.map(c=>cell(row,c)+(data.type==='financial'&&c.key==='account'&&row.kindLabel?`<small>${esc(row.kindLabel)}</small>`:'')+(c.key==='number'&&row.kind?`<small>${esc(documentLabels[row.kind]||row.kind)}</small>`:'')+((data.type==='financial'&&c.key==='account'||data.type==='party-ledger'&&c.key==='number')&&statementNote(row)?`<small data-movement-statement data-user-content dir="auto" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere">${esc(statementNote(row))}</small>`:''))})).replace('report-source-table','report-source-table feature-report-table');
+  return reportSourceTable31(data.title,cols.map(c=>c.label),sourceRows,row=>({action:reportAction(row),cells:cols.map(c=>cell(row,c)+(c.key==='number'&&row.kind?`<small>${esc(documentLabels[row.kind]||row.kind)}</small>`:'')+((data.type==='party-ledger'&&c.key==='number')&&statementNote(row)?`<small data-movement-statement data-user-content dir="auto" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere">${esc(statementNote(row))}</small>`:''))})).replace('report-source-table','report-source-table feature-report-table');
  }
  const originalSourceInfo=sourceInfo;
  sourceInfo=function(key){

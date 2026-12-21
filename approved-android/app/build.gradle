@@ -23,7 +23,8 @@ if (!(serviceIssuers instanceof Map) || serviceIssuers.isEmpty()) throw new Grad
 serviceIssuers.each { kid, key ->
  if (!(key instanceof Map) || key.keySet() != ['kty','crv','x','y'].toSet() || key.kty != 'EC' || key.crv != 'P-256' || !(key.x ==~ '[A-Za-z0-9_-]{43}') || !(key.y ==~ '[A-Za-z0-9_-]{43}')) throw new GradleException('Only public P-256 verification keys may be embedded.')
 }
-def unifiedOrigin = System.getenv('ALKARNA_V7_ORIGIN') ?: ''
+def unifiedOrigin = System.getenv('ALKARNA_V7_ORIGIN') ?: servicePublic.CONTATOOLS_ORIGIN
+if (servicePublic.CONTATOOLS_ORIGIN != 'https://www.alkarne.online') throw new GradleException('Use the confirmed production host only.')
 if (unifiedOrigin && unifiedOrigin != servicePublic.CONTATOOLS_ORIGIN) throw new GradleException('The V7 host has not been approved.')
 if (unifiedOrigin && !(unifiedOrigin ==~ /https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?/)) throw new GradleException('Expected a fixed HTTPS origin without a path')
 android {
@@ -69,6 +70,9 @@ android {
  if (providers.gradleProperty('alkarnaParity0130Tests').map { it.toBoolean() }.getOrElse(false)) {
   sourceSets.androidTest.java.srcDir(rootProject.file('parity0130-androidTest/java'))
  }
+ if (providers.gradleProperty('alkarnaRelease41Tests').map { it.toBoolean() }.getOrElse(false)) {
+  sourceSets.androidTest.java.srcDir(rootProject.file('release41-androidTest/java'))
+ }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -80,7 +84,7 @@ gradle.taskGraph.whenReady { graph ->
   def previous = System.getenv('ALKARNA_PREVIOUS_APK_SHA256')
   if (!(highest ==~ '[0-9]+') || !(previous ==~ '[a-f0-9]{64}') || !providers.gradleProperty('alkarnaVersionCode').isPresent() || !providers.gradleProperty('alkarnaVersionName').isPresent()) throw new GradleException('Owner-confirmed distributed versionCode, prior APK SHA-256 and explicit candidate version are required; no guessing.')
   if (approvedVersionCode <= highest.toInteger() || approvedVersionCode > 2100000000) throw new GradleException('Candidate versionCode must exceed the highest actually distributed code.')
-  if (serviceOrigin != servicePublic.CONTATOOLS_ORIGIN || serviceIssuers != servicePublic.CONTATOOLS_ISSUERS) throw new GradleException('Distribution must use the owner-confirmed production origin and public keys.')
+  if (unifiedOrigin != servicePublic.CONTATOOLS_ORIGIN || serviceOrigin != servicePublic.CONTATOOLS_ORIGIN || serviceIssuers != servicePublic.CONTATOOLS_ISSUERS) throw new GradleException('Distribution must use the owner-confirmed production origin and public keys.')
  }
 
  if (graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') }) {

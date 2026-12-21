@@ -26,13 +26,19 @@ const server=http.createServer((req,res)=>{
   const result=(id,data)=>setTimeout(()=>window.__nativeResult(id,data),5);
   const valid={valid:true,deviceId:'phone-123',license:{customerName:'Owner',storeName:'Shop',type:'permanent'}};
   window.NativeHost={activationStatus:id=>result(id,{valid:false,deviceId:'phone-123',code:'LICENSE_REQUIRED'}),
-   activationContinue(){location.href='/index.html'},v7Entry(offline){location.href='/activation.html'+(offline?'#offline':'')},v7Trial:()=>true,
+   activationContinue(){location.href='/index.html'},v7Entry(offline){location.href='/activation.html'+(offline?'#offline':'')},v7Trial:()=>false,installActivation(id,content){result(id,content==='signed-test'?valid:{error:'Invalid'})},
    v7Configured:()=>true,licenseAllowed:()=>true,language(){},theme(){},accountingReset:id=>result(id,{}),ownerRecovery:id=>result(id,{}),cloudBackup:id=>result(id,{}),deviceLifecycle:id=>result(id,{}),
    unified(id,action,body){
     window.commands??=[];window.commands.push(action);
-    if(action==='offline')return result(id,body==='signed-test'?valid:{error:'Invalid'});
+    if(action==='confirm-local')return result(id,JSON.parse(body).accept?{needsOwner:true,name:'Shop'}:{declined:true});
     const data=JSON.parse(body);
-    if(action==='login')return result(id,data.username==='pending'?{pending:true,deviceId:'phone-123'}:data.username==='cloud'?{opened:true}:{needsOwner:true,name:'Shop'});
+    if(action==='login'){
+      if(data.username==='waiting'){
+        window.attempts=(window.attempts||0)+1;
+        return result(id,window.attempts>1?{opened:true}:{pending:true,deviceId:'phone-123'});
+      }
+      return result(id,data.username==='pending'?{pending:true,deviceId:'phone-123'}:data.username==='cloud'?{opened:true}:{confirmLocal:'test-request',name:'Shop'});
+    }
     if(action==='inspect')return result(id,{proposal:{shopId:'shop-1',name:'Shop'}});
     if(action==='accept')return result(id,data);
     if(action==='sync'){saveEvents(data.events);return result(id,{accepted:data.events.map(e=>e.id)})}
@@ -46,20 +52,34 @@ const server=http.createServer((req,res)=>{
  const login=async(username,password='')=>{await fill('#site-auth-form [name=username]',username);await fill('#site-auth-form [name=password]',password);await click('#v7-submit')};
  const photo=async name=>process.env.V7_PHOTOS&&page.screenshot({path:name+'.png'});
  try{
+ await page.setViewportSize({width:320,height:568});
  await page.goto(base+'/activation.html');await page.waitForSelector('#site-auth-form');await photo('first');
  await login('0000');await page.waitForSelector('#manual-activation');
  assert(!await page.evaluate(()=>window.commands));
+ await page.locator('#remote-consent').check();
  await page.locator('#manual-activation details summary').click();await fill('textarea','bad');await click('#install-text');
  await page.waitForFunction(()=>document.getElementById('status').textContent==='Invalid');
  assert(await page.locator('#continue').isHidden());await fill('textarea','signed-test');await click('#install-text');await page.waitForSelector('#continue');await photo('offline');
  await click('#v7-back');await login('pending','password');await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('phone-123'));
  await login('cloud','password');await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('السحابية'));
- assert(await page.locator('#v7-receive').isHidden());
- assert((await page.locator('#v7-hint').innerText()).includes('www.alkarne.online'));
+ assert(await page.locator('#v7-receive').isVisible());
+ assert(!(await page.locator('#v7-hint').innerText()).includes('تجريبية'));
+ await login('waiting','s3cret-synthetic');
+ await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('phone-123'));
+ assert.equal(await page.locator('#site-auth-form [name=password]').inputValue(),'');
+ assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('s3cret-synthetic')),false);
+ await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('السحابية'),null,{timeout:18000});
+ assert.equal(await page.evaluate(()=>window.attempts),2);
+ await page.reload();await page.waitForSelector('#site-auth-form');
+ assert.equal(await page.locator('#site-auth-form [name=username]').inputValue(),'waiting');
+ assert.equal(await page.locator('#site-auth-form [name=password]').inputValue(),'');
+ await login('pending','password');
+ await click('#v7-cancel');
+ assert.equal(await page.locator('#v7-status').innerText(),'');
  await click('#v7-auth [data-language=fr]');
  await page.waitForSelector('html[lang=fr] #site-auth-form');
  assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
- assert(await page.locator('#v7-receive').isHidden());
+ assert(await page.locator('#v7-receive').isVisible());
  await login('pending','password');
  await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('phone-123'));
  assert.equal(await page.locator('#site-auth-form [name=password]').inputValue(),'');
@@ -68,6 +88,7 @@ const server=http.createServer((req,res)=>{
  await click('#v7-auth [data-language=ar]');
  await page.waitForSelector('html[lang=ar] #site-auth-form');
  console.log('local gate, Arabic and French pending and cloud routing OK (mocked NativeHost)');
+ await page.setViewportSize({width:375,height:812});
  await login('mirror','password');await page.waitForURL(base+'/index.html');await page.waitForSelector('#site-auth-form');
  await fill('[name=username]','seller');await fill('[name=password]','test-password');await click('[data-action="site:setup"]');await page.waitForSelector('.app-head');
  await page.waitForFunction(()=>window.ContaMirror?.shopId==='shop-1');

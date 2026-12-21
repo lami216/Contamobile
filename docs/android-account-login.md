@@ -1,0 +1,7 @@
+# Android account sign-in
+
+Match the Windows account entry flow in app/login/device-access.tsx, app/login/login-form.tsx and lib/login-preference.ts. Use a single Arabic or French form with explicit local access, a visible approval status and one cancel action. Use the existing installation credential and V7 device review. Poll only a pending request while the screen is visible, at ten-second intervals for at most ten minutes. Keep the password only in memory until completion, cancellation, timeout or navigation. On reconnect after a confirmed cloud login, offer the same login name and let the operator enter the password. Keep this separate from local owner credentials. Never forward local sign-in fields to the service.
+
+On an existing licensed phone, local sign-in remains available. Approval of a mirror connection requires a valid local license and the existing owner's explicit consent before sharing history. A remembered matching store needs no second consent; a different store must not inherit that owner's consent. Do not permit a server login to bypass local account permissions. Keep offline activation through the existing 0000 shortcut. Preserve local data, credentials, backup and license storage across updates.
+
+Exercise Arabic and French on small screens, approval, cancellation, repeated access, offline entry, invalid credentials, legacy activation and a signed in-place update before distribution. Staff must not use the V7 desktop-only shop type on phones.

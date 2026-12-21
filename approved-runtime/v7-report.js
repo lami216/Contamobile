@@ -53,27 +53,59 @@ export function summary(state,year,month=0,includeDirect=true){
 
 export function journal(state,from,to){
   const records=new Map(state.records.map(r=>[String(r.id),r]));
+  const accounts=new Map((state.accounts||[]).map(a=>[String(a.id),a.name]));
+  const payments=list=>Array.isArray(list)?list.filter(p=>p&&Number.isFinite(p.amount)).map(p=>({
+    name:accounts.get(String(p.account))||String(p.account),amount:p.amount
+  })):[];
   const list=[];
   for(const event of state.auditEvents||[]){
     if(event.status&&event.status!=='committed')continue;
-    const day=localDay(event.createdAt||event.recordedAt);
+    const at=event.createdAt||event.at||event.recordedAt;
+    const day=localDay(at);
     if(!day||day<from||day>to)continue;
-    const r=records.get(String(event.entityId));
-    const operation=String(event.action||'').split('.').at(-1);
+    const candidate=records.get(String(event.entityId));
+    const action=String(event.action||''),operation=action.split('.').at(-1);
+    const r=candidate&&(event.kind===candidate.kind||action.startsWith(candidate.kind+'.'))?candidate:null;
+    const created=operation==='post'||operation==='create';
+    const original=event.afterDocument||(created?r?.revisions?.[0]||r:null);
+    const businessDate=event.businessDate||original?.businessDate||original?.date;
+    const previousDate=event.previousBusinessDate||event.beforeDocument?.businessDate||event.beforeDocument?.date;
+    const invoice=['sale','purchase'].includes(event.kind||original?.kind||r?.kind);
+    const late=created&&invoice&&(event.lateEntry===true||original?.lateEntry===true);
+    const manual=event.manualDate===true||!!(previousDate&&businessDate&&previousDate!==businessDate);
     let label;
-    if(['update','edit','correct'].includes(operation))label=t('تعديل','Modification');
+    if(['update','edit','correct'].includes(operation))label=manual?t('تعديل التاريخ','Date modifiée'):t('تعديل','Modification');
     else if(['delete','void','cancel','archive'].includes(operation))label=t('إلغاء أو حذف','Annulation ou suppression');
-    else if(operation==='post'&&r){
-      const original=event.afterDocument||r.revisions?.[0]||r;
-      const originalDay=original.businessDate||original.date;
-      if(!originalDay||originalDay===day)continue;
-      label=t('تسجيل بتاريخ مختلف','Date modifiée')+' · '+originalDay;
+    else if(created&&(r||invoice)){
+      if(late)label=t('فاتورة بعد منتصف الليل','Facture après minuit');
+      else if(manual||businessDate&&businessDate!==day)label=t('تسجيل بتاريخ مختلف','Saisie à une autre date');
+      else continue;
     }else continue;
-    list.push({day,label,who:event.actor?.name||'',number:r?.number||event.entityId||'',at:event.createdAt||event.recordedAt});
+    const time=new Date(at);
+    list.push({day,label,at,time:[time.getHours(),time.getMinutes()].map(v=>String(v).padStart(2,'0')).join(':'),
+      who:event.actor?.name||event.userName||'',number:event.number||r?.number||event.entityId||'',
+      late,manual,businessDate,previousDate,kind:event.kind||r?.kind,
+      total:event.total??event.afterDocument?.total,previousTotal:event.previousTotal??event.beforeDocument?.total,
+      payments:payments(event.payments),previousPayments:payments(event.previousPayments)});
   }
-  return list.sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  return list.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
 }
 
+function journalRow(item,unit){
+  const date=value=>t(value,String(value).split('-').reverse().join('/'));
+  const showAmount=value=>'<bdi dir="ltr">'+esc(num(value))+' '+esc(unit)+'</bdi>';
+  const values=(before,after)=>before&&after&&before!==after?before+' '+t('←','→')+' '+after:after||before;
+  const amounts=values(Number.isFinite(item.previousTotal)?showAmount(item.previousTotal):'',Number.isFinite(item.total)?showAmount(item.total):'');
+  const tenders=rows=>rows.map(p=>'<bdi data-user-content>'+esc(p.name)+'</bdi> '+showAmount(p.amount)).join(' + ');
+  const details=values(tenders(item.previousPayments),tenders(item.payments));
+  const kind=item.kind==='sale'?t('بيع','Vente'):item.kind==='purchase'?t('شراء','Achat'):'';
+  const day=item.businessDate?values(item.previousDate?esc(date(item.previousDate)):'',esc(date(item.businessDate))):'';
+  return '<article class="v7-event"><strong><span class="'+(item.manual||item.late?'v7-date-alert':'')+'">'+esc(item.label)+'</span><bdi data-user-content>'+esc(kind+' '+item.number)+'</bdi></strong>'+
+    '<small>'+t('وقت التسجيل','Saisie')+' · <bdi dir="ltr">'+esc(date(item.day)+' '+item.time)+'</bdi>'+(item.who?' · <bdi data-user-content>'+esc(item.who)+'</bdi>':'')+'</small>'+
+    (day?'<small>'+t('يوم العمل','Journée comptable')+' · '+day+(item.late&&item.manual?' · '+t('تاريخ يدوي','Date manuelle'):'')+'</small>':'')+
+    (amounts?'<div class="v7-detail">'+t('الإجمالي','Total')+' · '+amounts+'</div>':'')+
+    (details?'<div class="v7-detail">'+details+'</div>':'')+'</article>';
+}
 export function installInsights(api){
   const overview=browseReports.overview;delete browseReports.overview;
   const titles=()=>Object.assign(browseReports,{changes:t('سجل التعديلات','Modifications'),performance:t('ملخّص الأداء','Bilan des ventes'),overview});
@@ -115,9 +147,10 @@ export function installInsights(api){
       if(!api.can('reports.view'))return '';
       const toolbar=`<div class="browse-toolbar">${browseButton('report',browseReports[reportType],'نوع التقرير')}${reportType==='changes'?browseButton('period',browsePeriod(),'الفترة'):''}</div>`;
       if(reportType==='performance')return toolbar+renderPerformance();
-      const list=journal(S,period==='all'?'0001':period==='today'?api.today():dateFrom,period==='all'?'9999-12-31':period==='today'?api.today():dateTo);
+      const recordedToday=localDay(new Date());
+      const list=journal(S,period==='all'?'0001':period==='today'?recordedToday:dateFrom,period==='all'?'9999-12-31':period==='today'?recordedToday:dateTo);
       return toolbar+`<section class="v7-panel"><b>${t('بحسب تاريخ التسجيل','Par date de saisie')} · ${num(list.length)}</b>
-        ${list.slice(0,limit).map(x=>`<div class="v7-line"><span>${esc(x.label)}<small data-user-content>${esc(x.who)} · ${esc(x.day)}</small></span><bdi data-user-content>${esc(String(x.number))}</bdi></div>`).join('')||table([])}
+        ${list.slice(0,limit).map(x=>journalRow(x,currencyCode(S))).join('')||table([])}
         ${list.length>limit?btn('more',0,t('المزيد','Suite')):''}</section>`;
     },
     action(command,id){

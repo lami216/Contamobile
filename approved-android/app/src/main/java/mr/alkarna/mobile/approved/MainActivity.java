@@ -123,7 +123,7 @@ public final class MainActivity extends Activity {
             @Override public void onPermissionRequest(PermissionRequest request){request.deny();}
         });
         web.addJavascriptInterface(new NativeHost(),"NativeHost");
-        if(licenseAllowed())openApp();else showActivation();
+        if(licenseAllowed() && !UnifiedClient.preferCloud(this))openApp();else showActivation();
         licenseTimer.postDelayed(licensePulse,1000);
     }
     public WebView getWebView(){return web;}
@@ -377,9 +377,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void unified(String id,String command,String body){
             long page=backupScope.page();
             runOnUiThread(()->{
-                final boolean login="login".equals(command),offline="offline".equals(command);
+                final boolean login="login".equals(command),confirm="confirm-local".equals(command);
                 if(!trusted()||!backupScope.current(page)||licensing==null||body==null||body.length()>2200000
-                    ||(login||offline?!activationPage:activationPage||!licenseAllowed())){
+                    ||(login||confirm?!activationPage:activationPage||!licenseAllowed())){
                     error(id,"تعذّر التحقق من الطلب");return;
                 }
                 try{administrationQueue.execute(()->{
@@ -387,20 +387,22 @@ public final class MainActivity extends Activity {
                         if(isDestroyed()||!backupScope.current(page))return;
                         if(unifiedClient==null)unifiedClient=new UnifiedClient(MainActivity.this,licensing);
                         final JSONObject answer;
-                        if(offline){
-                            if(body.length()>65536)throw new IOException("Invalid document size");
-                            answer=licensing.install(body);
+                        if(confirm){
+                            if(deviceLifecycle==null)deviceLifecycle=new DeviceLifecycleClient(MainActivity.this,licensing);
+                            answer=unifiedClient.confirmLocal(new JSONObject(body),deviceLifecycle);
                         }else answer=unifiedClient.execute(command,new JSONObject(body));
                         runOnUiThread(()->{
                             if(isDestroyed()||!trusted()||!backupScope.current(page))return;
                             if(login&&answer.has("ticket")){
+                                if(!activityResumed||!activationPage){error(id,"عد إلى شاشة الدخول ثم أعد المحاولة");return;}
                                 startActivity(new Intent(MainActivity.this,UnifiedCloudActivity.class).putExtra("ticket",answer.optString("ticket")));
+                                UnifiedClient.preferCloud(MainActivity.this,true);
                                 result(id,value("opened",true));return;
                             }
                             result(id,answer);
                         });
                     }catch(Exception e){
-                        if(backupScope.current(page))error(id,e instanceof LicenseVerifier.Rejected?e.getMessage():offline?"تعذّر تثبيت الترخيص":"تعذّر الاتصال بالخادم");
+                        if(backupScope.current(page))error(id,e instanceof LicenseVerifier.Rejected?e.getMessage():confirm?"تعذّر تثبيت الترخيص":"تعذّر الاتصال بالخادم");
                     }
                 });}catch(java.util.concurrent.RejectedExecutionException full){error(id,"هناك طلب جارٍ. أعد المحاولة بعد قليل.");}
             });
@@ -412,7 +414,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean v7Trial(){return BuildConfig.V7_TRIAL;}
         @JavascriptInterface public void activationStatus(String id){result(id,licenseStatus());}
         @JavascriptInterface public void closeApp(){runOnUiThread(()->{if(trusted()&&licenseAllowed())finish();});}
-        @JavascriptInterface public void activationContinue(){runOnUiThread(()->{if(trusted())openApp();});}
+        @JavascriptInterface public void activationContinue(){runOnUiThread(()->{
+            if(trusted()&&activationPage&&licenseAllowed()){UnifiedClient.preferCloud(MainActivity.this,false);openApp();}
+        });}
         @JavascriptInterface public void openPrivacy(){runOnUiThread(()->{if(trusted())startActivity(new Intent(MainActivity.this,PrivacyActivity.class));});}
         @JavascriptInterface public void copyDeviceCode(){runOnUiThread(()->{if(trusted()&&licensing!=null)((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("AlKarna device",licensing.deviceCode()));});}
         @JavascriptInterface public void installActivation(String id,String content){
@@ -487,6 +491,6 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){activityResumed=false;stopWatchingNetwork();if(licensing!=null)licensing.checkpoint();super.onPause();}
     @Override protected void onResume(){super.onResume();activityResumed=true;watchNetwork();if(dataRescue!=null)dataRescue.probe();if(web!=null&&!activationPage&&!licenseAllowed())showActivation();if(new File(getNoBackupFilesDir(),"cloud-backup-v1/state.bin").exists())new Thread(()->{try{CloudBackupManager.get(this).resume();}catch(Exception ignored){}},"AlKarnaBackupResume").start();}
-    @Override public void onBackPressed(){if(dataRescue!=null&&dataRescue.back())return;if(web==null){super.onBackPressed();return;}if(activationPage){if(licenseAllowed())openApp();else super.onBackPressed();return;}web.evaluateJavascript("(()=>{if(typeof window.karnaPersistenceBusy==='function'&&window.karnaPersistenceBusy())return true;if(typeof modal!=='undefined'&&modal){act('close');return true}if(typeof view!=='undefined'&&view!=='home'){act('back');return true}if(window.karnaBeforeExit&&window.karnaBeforeExit())return true;return false})()",handled->{if(!"true".equals(handled))super.onBackPressed();});}
+    @Override public void onBackPressed(){if(dataRescue!=null&&dataRescue.back())return;if(web==null){super.onBackPressed();return;}if(activationPage){if(licenseAllowed()){UnifiedClient.preferCloud(this,false);openApp();}else super.onBackPressed();return;}web.evaluateJavascript("(()=>{if(typeof window.karnaPersistenceBusy==='function'&&window.karnaPersistenceBusy())return true;if(typeof modal!=='undefined'&&modal){act('close');return true}if(typeof view!=='undefined'&&view!=='home'){act('back');return true}if(window.karnaBeforeExit&&window.karnaBeforeExit())return true;return false})()",handled->{if(!"true".equals(handled))super.onBackPressed();});}
     @Override protected void onDestroy(){cancelBackupTransfers();if(dataRescue!=null)dataRescue.destroy();licenseTimer.removeCallbacksAndMessages(null);stopWatchingNetwork();if(licensing!=null)licensing.checkpoint();for(Export item:exports.values())item.cleanup();exports.clear();if(chooser!=null)chooser.onReceiveValue(null);if(web!=null){web.removeJavascriptInterface("NativeHost");web.destroy();}super.onDestroy();}
 }

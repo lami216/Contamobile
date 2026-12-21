@@ -14,13 +14,21 @@ def dex_strings(data):
 
 def check(apk, config):
     origin=config['CONTATOOLS_ORIGIN'];keys=config['CONTATOOLS_ISSUERS']
-    assert origin == 'https://3ali.store' and keys, 'Confirmed production origin/issuers required'
+    assert origin == 'https://www.alkarne.online' and keys, 'Confirmed production origin/issuers required'
     for key in keys.values():
         assert set(key)=={'kty','crv','x','y'} and key['kty']=='EC' and key['crv']=='P-256', 'Public verification parameters only'
     with zipfile.ZipFile(apk) as package:
         dex_files=[package.read(n) for n in package.namelist() if n.endswith('.dex')]
         dex=b''.join(dex_files)
         assert origin.encode() in dex, 'Production service origin missing from APK'
+        assert b'3ali.store' not in dex, 'Retired host must not be present in Android code'
+        for name in package.namelist():
+            if name.startswith('assets/approved/') and name.endswith(('.js','.json','.html','.css')):
+                assert b'3ali.store' not in package.read(name), 'Retired host in '+name
+        for marker in (b'UnifiedClient;',b'UnifiedCloudActivity;',b'UnifiedRoutes;',b'device/login'):
+            assert marker in dex, 'Missing V7 runtime '+marker.decode()
+        for name in ('v7-events.js','v7-commerce.js','v7-entry.css','shop-day.js'):
+            assert 'assets/approved/'+name in package.namelist(), 'Missing runtime asset '+name
         maps=[]
         for data in dex_files:
             for value in dex_strings(data):

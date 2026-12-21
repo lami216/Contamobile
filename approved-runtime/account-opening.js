@@ -1,3 +1,4 @@
+import {shopDayAt,cutoffFor} from './shop-day.js';
 const initial = 'opening-balance';
 const correction = 'opening-balance-correction';
 
@@ -51,11 +52,11 @@ export function createAccountWithOpening(state, fields, now = new Date()) {
     const identity = state.records.reduce((max, record) => Math.max(max, record.id), 100) + 1;
     const postingOrder = state.records.reduce((max, record) => Math.max(max, record.postingOrder ?? 0), 0) + 1;
     const occurredAt = now.toISOString();
-    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+    const day = shopDayAt(now,cutoffFor(state));
     const time = [now.getHours(), now.getMinutes()].map(part => String(part).padStart(2, '0')).join(':');
     state.records.unshift({id: identity, kind: amount > 0 ? 'deposit' : 'withdraw', number: `OPEN-${identity}`,
       title: 'رصيد البداية', account: id, total: Math.abs(amount), paid: Math.abs(amount), due: 0, lines: [],
-      openingAccountInitial: true, date: day, time, occurredAt, createdAt: occurredAt, updatedAt: occurredAt,
+      openingAccountInitial: true, date: day, businessDate: day, dayCutoff: cutoffFor(state), time, occurredAt, recordedAt: occurredAt, createdAt: occurredAt, updatedAt: occurredAt,
       postingOrder, revision: 0, revisions: []});
   }
   return account;

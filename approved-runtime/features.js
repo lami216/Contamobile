@@ -1,3 +1,4 @@
+import {installShopDay,shopDayAt,cutoffFor,auditDateFields,stampDay} from './shop-day.js';
 import {isStockSettlementDocument,nextStockSettlementSequence} from './stock-settlement.js';
 import {prepareExpenseRecordDateTime} from './expense-date-time.js';
 import {currentMovementNote,prepareMovementNote,isMovementNoteRecord} from './movement-note-update.js';
@@ -25,10 +26,10 @@ const stockSnapshot=state=>({products:state.products.map(p=>({id:p.id,stocks:{..
 export function installFeatures(api){
  let movementFormAttempt=null,movementFormRecovery=null;
  const employees=installEmployeeFeatures(api),partyOpening=installPartyOpeningFeatures(api),categories=installExpenseCategoryFeatures(api);
- const report=installReportFeatures(api),admin=installAdminFeatures(api),stock=installStockFeatures(api),importer=installImportFeatures(api),system=installSystemFeatures(api),interchange=installBusinessInterchangeFeatures(api);
+ const shopDay=installShopDay(api),report=installReportFeatures(api),admin=installAdminFeatures(api,shopDay),stock=installStockFeatures(api),importer=installImportFeatures(api),system=installSystemFeatures(api),interchange=installBusinessInterchangeFeatures(api);
  globalThis.karnaCurrency=()=>currencyCode(S);
  globalThis.karnaMovementNote=record=>currentMovementNote(S,record);
- const groups=[employees,partyOpening,categories,report,admin,stock,importer,system,interchange];
+ const groups=[shopDay,employees,partyOpening,categories,report,admin,stock,importer,system,interchange];
  const commandOf=action=>{const parts=action.split(':');return {command:parts[2],id:parts[3],rest:parts[4]}};
  const groupFor=command=>groups.find(g=>g.handles(command));
  const originalSite=api.siteAction;api.siteAction=async function(action){
@@ -65,18 +66,21 @@ export function installFeatures(api){
  };
  const originalCommit=commitRecord;commitRecord=function(r){
   const beforeState=stockSnapshot(S),old=S.records.find(x=>x.id===r.id),previous=old?structuredClone(old):null;
+  const at=new Date(),dayCutoff=cutoffFor(S);
   const selectedDay=Object.hasOwn(r,'businessDate')?r.businessDate:undefined;
+  if(!shopDay.review(r,old,selectedDay,at))return false;
   prepareMovementNote(S,r,old);
   if(old)for(const [key,value]of Object.entries(old))if(!Object.hasOwn(r,key))r[key]=structuredClone(value);
-  const now=new Date().toISOString();if(r.kind==='expense'){const timed=prepareExpenseRecordDateTime(r,old,new Date(now));for(const key of ['occurredAt','createdAt','recordedAt'])if(!Object.hasOwn(timed,key))delete r[key];Object.assign(r,timed);if(!old)r.postingOrder=S.records.reduce((n,x)=>Math.max(n,x.postingOrder||0),0)+1;else if(Object.hasOwn(old,'postingOrder'))r.postingOrder=old.postingOrder;else delete r.postingOrder;}else if(!old){r.occurredAt=now;r.postingOrder=S.records.reduce((n,x)=>Math.max(n,x.postingOrder||0),0)+1;}else{for(const key of ['occurredAt','postingOrder']){if(Object.hasOwn(old,key))r[key]=old[key];else delete r[key];}}for(const line of r.lines||[])line.id??=crypto.randomUUID();
+  const now=at.toISOString();if(r.kind==='expense'){const timed=prepareExpenseRecordDateTime(r,old,new Date(now));for(const key of ['occurredAt','createdAt','recordedAt'])if(!Object.hasOwn(timed,key))delete r[key];Object.assign(r,timed);if(!old)r.postingOrder=S.records.reduce((n,x)=>Math.max(n,x.postingOrder||0),0)+1;else if(Object.hasOwn(old,'postingOrder'))r.postingOrder=old.postingOrder;else delete r.postingOrder;}else if(!old){r.occurredAt=now;r.postingOrder=S.records.reduce((n,x)=>Math.max(n,x.postingOrder||0),0)+1;}else{for(const key of ['occurredAt','postingOrder']){if(Object.hasOwn(old,key))r[key]=old[key];else delete r[key];}}for(const line of r.lines||[])line.id??=crypto.randomUUID();
   if(old?.openingAccountCorrection)requireLatestAccountOpeningCorrection(S,old);
-  if(r.kind!=='expense')Object.assign(r,accountingDateFields(r,old,selectedDay,new Date(now)));
+  if(r.kind!=='expense')Object.assign(r,accountingDateFields(r,old,selectedDay??(old?undefined:shopDayAt(at,dayCutoff)),at,true));
+  stampDay(r,old,at,dayCutoff);
   if(!old&&['sale','purchase','expense'].includes(r.kind)){r.sequence=nextDocumentNumber(S,r.kind);r.number=String(r.sequence);}
   const numberingState=isStockSettlementDocument(r)?structuredClone(S):null;
   if(isStockSettlementDocument(r)){if(old)r.settlementSequence=old.settlementSequence;else{r.canonicalId??='adjustment-'+crypto.randomUUID();r.number??='ADJ-'+Date.now()+'-'+crypto.randomUUID().slice(0,6);r.settlementSequence=nextStockSettlementSequence(S);}}
   if(!originalCommit(r)){if(numberingState)api.replaceState(numberingState);return false;}
   if(!old)assignNewVoucher(S,r);
-  S.auditEvents??=[];S.auditEvents.push({id:crypto.randomUUID(),action:(accountOpeningType(r)||r.kind)+(previous?'.update':'.post'),status:'committed',entityId:String(r.id),createdAt:r.updatedAt,actor:{id:api.actor?.id,name:api.actor?.name,principalType:api.actor?.role==='owner'?'owner':'user'}});
+  S.auditEvents??=[];S.auditEvents.push({id:crypto.randomUUID(),action:(accountOpeningType(r)||r.kind)+(previous?'.update':'.post'),status:'committed',entityId:String(r.id),...auditDateFields(r,previous,r.updatedAt),actor:{id:api.actor?.id,name:api.actor?.name,principalType:api.actor?.role==='owner'?'owner':'user'}});
   reconcileHistoricalArchives(S,r,previous);
   if(previous)applyOpeningMetadata(S,previous,true);
   recordStockRevision(S,previous,r,beforeState,previous?'edit':'post');applyOpeningMetadata(S,r);

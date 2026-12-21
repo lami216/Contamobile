@@ -17,7 +17,7 @@ import * as costs from '../approved-runtime/cost-provenance.js';
 import * as amounts from '../approved-runtime/invoice-amount.js';
 import {recordNumber,recordReference} from '../approved-runtime/document-presentation.js';
 import {invoiceDocument} from '../approved-runtime/invoice-view.js';
-import {reportDataset,reportOutputModel,reportWorkbookData,reportTitles} from '../approved-runtime/report-data.js';
+import {reportDataset,reportOutputModel,reportWorkbookData,reportTitles,onAccountFilter,financialReportTypeLabels} from '../approved-runtime/report-data.js';
 import {invoicePdfModel,reportModel,reportHtml} from '../approved-runtime/report-output.js';
 import {recordExportData,recordWorkbook} from '../approved-runtime/record-export.js';
 import {translateText,formatNumber} from '../approved-runtime/i18n.js';
@@ -114,7 +114,10 @@ await check('report PDF content and real XLSX bytes retain closure summary and s
 
 async function runtimeHarness(){
  let engine=(await readFile(new URL('../approved-runtime/engine.js',import.meta.url),'utf8')).split("document.addEventListener('click'")[0];engine=engine.replace(/const form=[^\r\n]*/,"const form=()=>({}),error=()=>{},toast=()=>{};\n");
- const context={console,structuredClone,crypto,assert,document:{addEventListener(){},querySelector(){return null}},localStorage:{getItem(){return null}},matchMedia:()=>({matches:true}),...statements,...accounting,...identity,...commerce,...costs,...amounts,...accountOpening,...operationDates,cashAccount,recordNumber,materializePayroll,reportDataset,reportOutputModel,reportWorkbookData,reportTitles,invoicePdfModel,reportModel,recordExportData,recordWorkbook,translateText,formatNumber,appLanguage:()=> 'ar',fixture:clone(state)};vm.createContext(context);vm.runInContext(engine+'\nrender=()=>{};reset();S=fixture;period="all";view="reports";',context);
+ const context={console,structuredClone,crypto,assert,document:{addEventListener(){},querySelector(){return null}},localStorage:{getItem(){return null}},matchMedia:()=>({matches:true}),...statements,...accounting,...identity,...commerce,...costs,...amounts,...accountOpening,...operationDates,cashAccount,recordNumber,materializePayroll,reportDataset,reportOutputModel,reportWorkbookData,reportTitles,onAccountFilter,financialReportTypeLabels,invoicePdfModel,reportModel,recordExportData,recordWorkbook,translateText,formatNumber,appLanguage:()=> 'ar',fixture:clone(state)};vm.createContext(context);vm.runInContext(engine+'\nrender=()=>{};reset();S=fixture;period="all";view="reports";',context);
+ const insightSource=(await readFile(new URL('../approved-runtime/v7-report.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace(/^export function /gm,'function ');
+ vm.runInContext('globalThis.installInsights=(()=>{'+insightSource+'\nreturn installInsights})()',context);
+
  const movementViews=(await readFile(new URL('../approved-runtime/feature-movement-statements.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function installMovementStatementViews','function installMovementStatementViews');vm.runInContext(movementViews,context);
  const business=(await readFile(new URL('../approved-runtime/business-runtime.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function installBusinessRuntime','function installBusinessRuntime');vm.runInContext(business,context);
  vm.runInContext(`globalThis.capabilities=['records.view'];globalThis.dispatched=[];globalThis.opened=[];globalThis.groups={employees:{ownsView:()=>false,clearHighlight(){},openRecord(record,mode){opened.push({id:record.id,mode});}},partyOpening:{panel:()=>''},categories:{snapshot:()=>({}),before:async()=>false}};globalThis.api={can:cap=>capabilities.includes(cap),permissionFor:()=> 'records.view',engineDispatch:async action=>{dispatched.push(action)},actor:{role:'owner'},form:()=>({}),today:()=> '2026-11-04',modalMarkup:(title,html)=>title+html};installBusinessRuntime(api,groups);`,context);
