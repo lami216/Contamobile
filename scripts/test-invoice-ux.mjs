@@ -78,6 +78,18 @@ try{
    return {today:localAccountingDay(),earlier:localAccountingDay(previous)};
   });
  }
+ async function approveAccountingDay(page,dates,count){
+  assert.equal(await page.evaluate(()=>modal),'feature-review-day');
+  assert.equal(await page.evaluate(()=>S.records.length),count,'Review must not post any invoice');
+  const output=page.locator('#sheet-form output');
+  const french=await page.locator('html').getAttribute('lang')==='fr';
+  const shown=day=>french?day.split('-').reverse().join('/'):day;
+  assert.deepEqual(await output.allTextContents(),[shown(dates.today),shown(dates.earlier)]);
+  assert(await page.locator('#sheet-form [data-action="pos:checkout"]').isVisible());
+  await page.locator('[data-action="post-sale"]').click();
+  await page.waitForFunction(()=>view==='invoice');
+  assert.equal(await page.evaluate(()=>S.records.length),count+1,'Confirmation must post exactly one invoice');
+ }
  async function postedInvoice(page,id){
   return page.evaluate(id=>{
    const record=S.records.find(row=>row.id===id);
@@ -128,10 +140,12 @@ try{
    assert.equal(await dateInput.inputValue(),dates.earlier);
    await page.evaluate(()=>act('pos:settlement:paid'));
    assert.equal(await dateInput.inputValue(),dates.earlier);
+   const count=await page.evaluate(()=>S.records.length);
    const firstPostTime=await page.evaluate(()=>Date.now());
    await page.evaluate(()=>act('post-sale'));
    await page.locator('[data-action="pos:confirm-below-cost"]').waitFor({timeout:8000});
    await page.evaluate(()=>act('pos:confirm-below-cost'));
+   await approveAccountingDay(page,dates,count);
    assert.equal(await page.evaluate(()=>view),'invoice');
    const id=await page.evaluate(()=>selected);
    const original=await postedInvoice(page,id);
@@ -144,8 +158,9 @@ try{
    },{id,product});
    await page.locator('#sheet-form [name=price]').fill('410');
    await page.evaluate(async()=>{await act('pos:save-line');await act('pos:checkout');});
-   assert.equal(await dateInput.count(),0);
-   assert.equal(await page.locator('#sheet-form output').filter({hasText:dates.earlier}).count(),1);
+   assert.equal(await dateInput.count(),1);
+   assert(await dateInput.isEditable());
+   assert.equal(await dateInput.inputValue(),dates.earlier);
    await page.evaluate(()=>act('post-sale'));
    const revised=await postedInvoice(page,id);
    assert.deepEqual(revised,{...original,total:410,revision:original.revision+1});
@@ -161,10 +176,12 @@ try{
    await page.evaluate(async id=>{await act('new:purchase');await act('pos:add:'+id);await act('pos:checkout');},product);
    const dateInput=page.locator('#sheet-form [name=invoiceDate]');
    assert.equal(await dateInput.inputValue(),dates.today);
-   assert.match(await dateInput.locator('..').textContent(),/Date de la facture/i);
+   assert.match(await dateInput.locator('..').textContent(),/Date de facture/i);
    await dateInput.fill(dates.earlier);
+   const count=await page.evaluate(()=>S.records.length);
    const firstPostTime=await page.evaluate(()=>Date.now());
    await page.evaluate(()=>act('post-sale'));
+   await approveAccountingDay(page,dates,count);
    assert.equal(await page.evaluate(()=>view),'invoice');
    const id=await page.evaluate(()=>selected);
    const saved=await postedInvoice(page,id);

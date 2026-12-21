@@ -89,7 +89,7 @@ jobs:
         env:
           NODE_PATH: ${{ github.workspace }}/parity-browser/node_modules
         run: |
-          node --test scripts/mobile-sync.test.mjs
+          node --test scripts/mobile-sync.test.mjs scripts/test-shop-day.mjs scripts/test-shop-ledger.mjs
           node scripts/unified-v7.browser.cjs
       - name: Preserve existing source comparisons and domain regressions
         run: node scripts/test-862-regressions.mjs
