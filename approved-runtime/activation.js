@@ -26,7 +26,7 @@
   if(status.code==='ENTITLEMENT_REPLACED'){$('title').textContent=t('استُبدل هذا الهاتف','Téléphone remplacé');$('intro').textContent=t('أصبح هاتفًا سابقًا في ملف العميل. بياناته محفوظة، ويمكن للإدارة مراجعة الحالة دون حذف التطبيق.','Cet appareil figure dans l’historique du client. Ses données sont conservées ; l’administration peut vérifier sa situation sans supprimer l’application.');}
   else if(status.code==='ENTITLEMENT_PENDING'){$('title').textContent=t('استبدال الهاتف','Remplacement du téléphone');$('intro').textContent=t('راجع موافقة الإدارة ثم أكد استلام التفعيل. استعادة نسخة بياناتك خطوة مستقلة بعد التفعيل.','Vérifiez l’autorisation puis recevez l’activation. La restauration des données reste une étape séparée.');}
   $('file-text').textContent=status.valid?t('تحديث ملف الترخيص','Mettre à jour la licence'):copy['file-text'][fr?1:0];
-   $('v7-local').hidden=!status.valid;
+   if(gate.isConnected)$('v7-local').hidden=!status.valid;
   $('manual-title').textContent=offline?t('استيراد ملف التفعيل','Importer une licence'):copy['manual-title'][fr?1:0];
   $('manual-note').textContent=offline?t('اختر الملف أو الصق نص الرخصة الخاصة بهذا الجهاز. نحتاج الإنترنت للتحقق من التفعيل الجديد.','Choisissez le fichier ou collez la licence. Internet est requis pour vérifier une nouvelle activation.'):copy['manual-note'][fr?1:0];
   if(offline&&!status.valid&&status.code==='LICENSE_REQUIRED')$('intro').textContent=$('manual-note').textContent;
@@ -170,6 +170,8 @@
  const configured=!!NativeHost.v7Configured?.();
  $('v7-back').hidden=!configured;
  viewEntry(!configured?'legacy':location.hash==='#offline'?'offline':'login');
+ // Standalone activations must not offer or retain online credential fields.
+ if(!configured)gate.remove();
 
  const lifecycleCall=(command,payload={})=>call('deviceLifecycle',command,JSON.stringify(payload));
  function updateOnlineButtons(){onlineConnect.disabled=busy||!remoteConsent.checked;onlineAccept.disabled=busy||!onlineAvailable;onlineAccept.hidden=!onlineAvailable;}
