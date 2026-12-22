@@ -1,3 +1,4 @@
+import * as partyRole from '../approved-runtime/party-role.js';
 import * as statements from '../approved-runtime/movement-statement.js';
 import * as accountOpening from '../approved-runtime/account-opening.js';
 import * as operationDates from '../approved-runtime/operation-dates.js';
@@ -114,7 +115,7 @@ await check('report PDF content and real XLSX bytes retain closure summary and s
 
 async function runtimeHarness(){
  let engine=(await readFile(new URL('../approved-runtime/engine.js',import.meta.url),'utf8')).split("document.addEventListener('click'")[0];engine=engine.replace(/const form=[^\r\n]*/,"const form=()=>({}),error=()=>{},toast=()=>{};\n");
- const context={console,structuredClone,crypto,assert,document:{addEventListener(){},querySelector(){return null}},localStorage:{getItem(){return null}},matchMedia:()=>({matches:true}),...statements,...accounting,...identity,...commerce,...costs,...amounts,...accountOpening,...operationDates,cashAccount,recordNumber,materializePayroll,reportDataset,reportOutputModel,reportWorkbookData,reportTitles,onAccountFilter,financialReportTypeLabels,invoicePdfModel,reportModel,recordExportData,recordWorkbook,translateText,formatNumber,appLanguage:()=> 'ar',fixture:clone(state)};vm.createContext(context);vm.runInContext(engine+'\nrender=()=>{};reset();S=fixture;period="all";view="reports";',context);
+ const context={console,structuredClone,crypto,assert,document:{addEventListener(){},querySelector(){return null}},localStorage:{getItem(){return null}},matchMedia:()=>({matches:true}),...statements,...accounting,...identity,...partyRole,...commerce,...costs,...amounts,...accountOpening,...operationDates,cashAccount,recordNumber,materializePayroll,reportDataset,reportOutputModel,reportWorkbookData,reportTitles,onAccountFilter,financialReportTypeLabels,invoicePdfModel,reportModel,recordExportData,recordWorkbook,translateText,formatNumber,appLanguage:()=> 'ar',fixture:clone(state)};vm.createContext(context);vm.runInContext(engine+'\nrender=()=>{};reset();S=fixture;period="all";view="reports";',context);
  const insightSource=(await readFile(new URL('../approved-runtime/v7-report.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace(/^export function /gm,'function ');
  vm.runInContext('globalThis.installInsights=(()=>{'+insightSource+'\nreturn installInsights})()',context);
 

@@ -47,7 +47,10 @@ await check('neutral edits preserve party raw metadata; archived debt reactivate
  const result=cancel(state,record.id,1);assert.equal(result.state.parties[0].balance,-100);assert.equal(result.state.parties[0].archived,false);assert.equal(result.state.parties[0].archivedAt,null);
 });
 await check('permission, stored consistency and journal failures are atomic',()=>{
- const base=phoneFixture(),before=structuredClone(base);assert.throws(()=>partyOpeningCommand(base,{type:'party-opening.post'},{}),{status:403});
+ const base=phoneFixture(),before=structuredClone(base),validRequest={type:'party-opening.post',partyId:1,direction:'receivable',amount:100};
+ assert.throws(()=>partyOpeningCommand(base,validRequest,{}),{status:403});
+ assert.throws(()=>partyOpeningCommand(base,validRequest,{...context,can:()=>false}),{status:403});
+ assert.throws(()=>partyOpeningCommand(base,{...validRequest,direction:'invalid'},context),{status:400});assert.deepEqual(base,before);
  assert.throws(()=>partyOpeningCommand(base,{type:'party-opening.post',partyId:1,direction:'receivable',amount:100},{...context,uuid(){throw Error('AUDIT_FAILURE')}}),/AUDIT_FAILURE/);assert.deepEqual(base,before);
  const {state,record}=post(base);state.records[0].partyOpeningContribution=999;assert.throws(()=>cancel(state,record.id,0),{status:409});assert.throws(()=>validatePartyOpeningState(state));
  state.records[0].partyOpeningContribution=100;state.parties[0].balance=null;assert.throws(()=>change(state,record.id,0),{status:409});

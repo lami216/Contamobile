@@ -255,7 +255,7 @@ adb shell am instrument -w -e class mr.alkarna.mobile.approved.RecoveryCaptureDe
 grep -Eq '^OK \(1 test\)' android-release42-proof/real-capture-device.txt
 adb shell pm clear "$app"
 assert_offline offline-suites-network-before
-adb shell am instrument -w -e notClass mr.alkarna.mobile.approved.StandaloneControlTest,mr.alkarna.mobile.approved.UpgradePersistenceTest,mr.alkarna.mobile.approved.Desktop862UpgradeTest,mr.alkarna.mobile.approved.Desktop870UpgradeTest,mr.alkarna.mobile.approved.Desktop879UpgradeTest,mr.alkarna.mobile.approved.Desktop882UpgradeTest,mr.alkarna.mobile.approved.Recovery39UpgradeTest,mr.alkarna.mobile.approved.Android41UpgradeTest,mr.alkarna.mobile.approved.Android42UpgradeTest,mr.alkarna.mobile.approved.ContatoolsRecoveryTest,mr.alkarna.mobile.approved.AccountingParityTest,mr.alkarna.mobile.approved.DeviceCloudLifecycleTest,mr.alkarna.mobile.approved.BootstrapSupportOutcomeTest,mr.alkarna.mobile.approved.PhoneReplacementTest,mr.alkarna.mobile.approved.OwnerUsernameRecoveryTest,mr.alkarna.mobile.approved.ActivationConcurrencyTest,mr.alkarna.mobile.approved.BusyBackNavigationTest,mr.alkarna.mobile.approved.CloudBackupTest,mr.alkarna.mobile.approved.AccountingResetTest,mr.alkarna.mobile.approved.RecoverySupportEntryTest,mr.alkarna.mobile.approved.RecoveryCaptureDeviceTest "$runner" | tee android-release42-proof/offline-suites.txt
+adb shell am instrument -w -e notClass mr.alkarna.mobile.approved.StandaloneControlTest,mr.alkarna.mobile.approved.UpgradePersistenceTest,mr.alkarna.mobile.approved.Android42LegacyUpgradeTest,mr.alkarna.mobile.approved.Desktop862UpgradeTest,mr.alkarna.mobile.approved.Desktop870UpgradeTest,mr.alkarna.mobile.approved.Desktop879UpgradeTest,mr.alkarna.mobile.approved.Desktop882UpgradeTest,mr.alkarna.mobile.approved.Recovery39UpgradeTest,mr.alkarna.mobile.approved.Android41UpgradeTest,mr.alkarna.mobile.approved.Android42UpgradeTest,mr.alkarna.mobile.approved.ContatoolsRecoveryTest,mr.alkarna.mobile.approved.AccountingParityTest,mr.alkarna.mobile.approved.DeviceCloudLifecycleTest,mr.alkarna.mobile.approved.BootstrapSupportOutcomeTest,mr.alkarna.mobile.approved.PhoneReplacementTest,mr.alkarna.mobile.approved.OwnerUsernameRecoveryTest,mr.alkarna.mobile.approved.ActivationConcurrencyTest,mr.alkarna.mobile.approved.BusyBackNavigationTest,mr.alkarna.mobile.approved.CloudBackupTest,mr.alkarna.mobile.approved.AccountingResetTest,mr.alkarna.mobile.approved.RecoverySupportEntryTest,mr.alkarna.mobile.approved.RecoveryCaptureDeviceTest "$runner" | tee android-release42-proof/offline-suites.txt
 # Preserve bounded diagnostics from this synthetic emulator before the strict
 # success gate exits. Collection never retries a test or changes its outcome.
 if ! grep -Eq '^OK \([0-9]+ tests?\)' android-release42-proof/offline-suites.txt; then
@@ -277,7 +277,7 @@ else
   seed=seedAndroid42PreviousVersion
   verify=verifyAndroid42AfterInPlaceUpdate
  else
-  suite=UpgradePersistenceTest
+  suite=Android42LegacyUpgradeTest
   seed=seedPreviousVersion
   verify=verifyAfterInPlaceUpdate
  fi
@@ -333,7 +333,7 @@ if mode=='upgrade':
    checks.append({'baseline':baseline,'activation':activation,'phase':phase,'passed':True})
 else:
  source=Path('approved-android/app/src/androidTest/java/mr/alkarna/mobile/approved')
- exclude={'StandaloneControlTest','UpgradePersistenceTest','Desktop862UpgradeTest','Desktop870UpgradeTest','Desktop879UpgradeTest','Desktop882UpgradeTest','Recovery39UpgradeTest','Android41UpgradeTest','Android42UpgradeTest','ContatoolsRecoveryTest','AccountingParityTest','DeviceCloudLifecycleTest','BootstrapSupportOutcomeTest','PhoneReplacementTest','OwnerUsernameRecoveryTest','ActivationConcurrencyTest','BusyBackNavigationTest','CloudBackupTest','AccountingResetTest','RecoverySupportEntryTest','RecoveryCaptureDeviceTest'}
+ exclude={'StandaloneControlTest','UpgradePersistenceTest','Android42LegacyUpgradeTest','Desktop862UpgradeTest','Desktop870UpgradeTest','Desktop879UpgradeTest','Desktop882UpgradeTest','Recovery39UpgradeTest','Android41UpgradeTest','Android42UpgradeTest','ContatoolsRecoveryTest','AccountingParityTest','DeviceCloudLifecycleTest','BootstrapSupportOutcomeTest','PhoneReplacementTest','OwnerUsernameRecoveryTest','ActivationConcurrencyTest','BusyBackNavigationTest','CloudBackupTest','AccountingResetTest','RecoverySupportEntryTest','RecoveryCaptureDeviceTest'}
  expected=sum(len(re.findall(r'@Test\b(?:\([^)]*\))?\s+public\s+void\s+(\w+)\s*\(',p.read_text())) for p in source.glob('*.java') if p.stem not in exclude)
  text=(proof/'offline-suites.txt').read_text();assert re.search(r'^OK \('+str(expected)+r' tests?\)',text,re.M),(expected,text[-1000:])
  for file in proof.glob('*.txt'):

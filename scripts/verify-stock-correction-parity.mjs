@@ -4,6 +4,8 @@ import vm from 'node:vm';
 import {adjustmentLineCount,stockOperationRecord,recordStockEvents} from '../approved-runtime/stock-domain.js';
 import {translateText} from '../approved-runtime/i18n.js';
 import {reportDataset,reportWorkbookData} from '../approved-runtime/report-data.js';
+import {accountingDocumentDay,validAccountingDay} from '../approved-runtime/operation-dates.js';
+import {stockNumber,stockBalanceAfter} from '../approved-runtime/accounting-numbers.js';
 
 const fixture=()=>({warehouse:'A',warehouses:['A','B'],warehouseMeta:{A:{},B:{}},products:[{id:1,name:'Rice',price:10,cost:4,openingCost:4,qty:10,stocks:{A:10,B:5}},{id:2,name:'Oil',price:20,cost:8,openingCost:8,qty:20,stocks:{A:20,B:7}}],accounts:[{id:1,name:'Cash',balance:100}],parties:[],records:[],opening:{accounts:{1:100},parties:{},stocks:{1:{A:10,B:5},2:{A:20,B:7}}},stockEvents:[]});
 const draft=(quantities,from='A',note='Count correction')=>({from,note,lines:Object.entries(quantities).map(([product,quantity])=>({product:Number(product),quantity}))});
@@ -102,6 +104,6 @@ check('new safety errors have French translations',()=>{
 
 const stockFeature=fs.readFileSync('approved-runtime/feature-stock.js','utf8').replace(/^import .*;\r?\n/gm,'').replace(/\bexport (const|function) /g,'$1 ');
 check('historical edit UI keeps saved count, fixed product set and warehouse without new styling',()=>{
- const s=fixture(),old=record(s,draft({1:12}));delete old.lines[0].actualQuantity;delete old.lines[0].balanceBefore;delete old.lines[0].balanceAfter;s.records=[old];s.products[0].stocks.A=9;const c=runtime(s);c.adjustmentLineCount=adjustmentLineCount;c.stockOperationRecord=stockOperationRecord;c.activeWarehouses=state=>state.warehouses;vm.runInContext(stockFeature+"\nview='adjustment';editingId=101;const stockFeatureTest=installStockFeatures({actor:{id:7},boundedTableHtml:html=>html,form:()=>({}),today:()=> '2026-11-03'});",c);const html=vm.runInContext('stockEditor()',c);assert.match(html,/data-feature-stock-field disabled/);assert(!html.includes('site:feature:stock-add'));assert(!html.includes('site:feature:stock-remove'));assert.match(html,/stock-line:1">12<\/button>/);assert.match(html,/<td>9<\/td>/);
+ const s=fixture(),old=record(s,draft({1:12}));delete old.lines[0].actualQuantity;delete old.lines[0].balanceBefore;delete old.lines[0].balanceAfter;s.records=[old];s.products[0].stocks.A=9;const c=runtime(s);c.adjustmentLineCount=adjustmentLineCount;c.stockOperationRecord=stockOperationRecord;c.activeWarehouses=state=>state.warehouses;Object.assign(c,{accountingDocumentDay,validAccountingDay,stockNumber,stockBalanceAfter});vm.runInContext(stockFeature+"\nview='adjustment';editingId=101;const stockFeatureTest=installStockFeatures({actor:{id:7},boundedTableHtml:html=>html,form:()=>({}),today:()=> '2026-11-03'});",c);const html=vm.runInContext('stockEditor()',c);assert.match(html,/data-feature-stock-field disabled/);assert(!html.includes('site:feature:stock-add'));assert(!html.includes('site:feature:stock-remove'));assert.match(html,/stock-line:1">12<\/button>/);assert.match(html,/<td>9<\/td>/);
 });
 console.log(JSON.stringify({checks,status:'passed'}));
