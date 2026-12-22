@@ -341,7 +341,11 @@ else:
  checks=json.loads((proof/'native-scenario-summary.json').read_text())['suites']
  native_count=sum(suite['executed'] for suite in checks)+5+2+1+1+expected
  assert native_count==75,('All75 existing native scenarios must execute, without upgrade fixture leakage',native_count)
-result={'schema':'alkarna-release42-android-result-v1','sourceHead':inputs['sourceHead'],'runId':inputs['runId'],'candidateSha256':inputs['files']['alkarna-1.0.41-v42.apk'],'testApkSha256':inputs['files']['app-release-androidTest.apk'],'mode':mode,'baseline':os.environ.get('UPGRADE_BASELINE'),'passed':True,'checks':checks,'excludedProductionIntegrationClass':'ContatoolsRecoveryTest requires a separately signed mock-service build; production APK never contacts that fake backend.'}
+assert inputs['applicationId']=='mr.alkarna.mobile.approved' and inputs['versionCode']==42 and inputs['versionName']=='1.0.41'
+assert inputs['sourceHead']==os.environ['GITHUB_SHA'] and inputs['runId']==os.environ['GITHUB_RUN_ID']
+assert inputs['signingCertificateSha256']=='a696960cb0e62dc311287331500a2a0b459bff8a0188c8d9ab55edbdaddd1fd2'
+assert 1<=inputs['buildAttempt']<=int(os.environ['GITHUB_RUN_ATTEMPT'])
+result={'schema':'alkarna-release42-android-result-v1','sourceHead':inputs['sourceHead'],'runId':inputs['runId'],'runAttempt':int(os.environ['GITHUB_RUN_ATTEMPT']),'buildAttempt':inputs['buildAttempt'],'applicationId':inputs['applicationId'],'versionCode':inputs['versionCode'],'versionName':inputs['versionName'],'signingCertificateSha256':inputs['signingCertificateSha256'],'candidateSha256':inputs['files']['alkarna-1.0.41-v42.apk'],'testApkSha256':inputs['files']['app-release-androidTest.apk'],'mode':mode,'baseline':os.environ.get('UPGRADE_BASELINE'),'passed':True,'checks':checks,'excludedProductionIntegrationClass':'ContatoolsRecoveryTest requires a separately signed mock-service build; production APK never contacts that fake backend.'}
 result['nativeTestCount']=native_count if mode=='native' else None
 (proof/'result.json').write_text(json.dumps(result,indent=2)+'\n')
 PY

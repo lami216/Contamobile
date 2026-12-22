@@ -7,11 +7,11 @@ import org.json.*;
 import org.junit.runner.RunWith;
 import static org.junit.Assert.*;
 
-/** Inherits the original v27 preservation suite unchanged. Only candidate
+/** Inherits the original preservation suite unchanged. Only candidate
  *  v42 logout observes the durable session transaction rather than a flag
  *  which can disappear when WebView recreates its auth page. */
 @RunWith(AndroidJUnit4.class)
-public final class Android42LegacyUpgradeTest extends UpgradePersistenceTest {
+public class Android42LegacyUpgradeTest extends UpgradePersistenceTest {
     @Override protected void action(String name) throws Exception {
         long code=target().getPackageManager().getPackageInfo(target().getPackageName(),0).getLongVersionCode();
         if(!"site:logout".equals(name)||code!=42){super.action(name);return;}

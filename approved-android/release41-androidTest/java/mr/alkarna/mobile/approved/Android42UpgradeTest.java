@@ -19,7 +19,7 @@ import static org.junit.Assert.*;
  * install-r replaces only its APK, without uninstall/clear/backup restoration.
  * Fixture signing material exists solely in the instrumentation APK/emulator. */
 @RunWith(AndroidJUnit4.class)
-public class Android42UpgradeTest extends UpgradePersistenceTest {
+public class Android42UpgradeTest extends Android42LegacyUpgradeTest {
     private void offline() {
         ConnectivityManager connectivity=(ConnectivityManager)target().getSystemService(Context.CONNECTIVITY_SERVICE);
         assertNull("Upgrade fixture must stay offline; never contact the live service",connectivity.getActiveNetwork());
