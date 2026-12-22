@@ -101,7 +101,8 @@ jobs:
         run: |
           APPROVED_RUNTIME_DIR=approved-runtime node --test scripts/test-mirror-json-wire.mjs
           node --test scripts/mobile-sync.test.mjs scripts/test-shop-day.mjs scripts/test-shop-ledger.mjs
-          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --prefix mirror-native-source --no-audit --no-fund
+          # The actual backupProjection validator is pure JSON; the later SQLite consumer test installs and exercises its native addon.
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --ignore-scripts --prefix mirror-native-source --no-audit --no-fund
           node --experimental-transform-types scripts/unified-v7.browser.cjs
       - name: Preserve existing source comparisons and domain regressions
         run: node scripts/test-862-regressions.mjs
