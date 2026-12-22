@@ -117,7 +117,21 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
     if(r[name]===undefined)delete document[name];else document[name]=clone(r[name]);
    }
    if(document.partyId)document.partyName=partiesById.get(r.party)?.name??r.partyName??null;
-   if(['sale','purchase'].includes(r.kind))document.partyBalanceDelta=(r.kind==='sale'?1:-1)*(r.due??0);
+   if(['sale','purchase'].includes(r.kind)){
+    document.partyBalanceDelta=(r.kind==='sale'?1:-1)*(r.due??0);
+    // Preserve a native imported document verbatim where its settlement has
+    // not changed. The original local invoice distribution lives in
+    // v7Payments, not in the native tenders field consumed by mirror reports.
+    const retainedNative=r.desktop&&(r.revision??0)===(r.desktop.revision??0);
+    if(!retainedNative&&(Array.isArray(r.v7Payments)||!r.desktop&&!document.tenders)){
+     const payments=r.v7Payments??((r.paid>0&&r.account!=null)?[{account:r.account,amount:r.paid}]:[]);
+     const tenders=payments.map(p=>({method:alias(accountAliases,p.account,'وسيلة الدفع'),amount:p.amount}));
+     if(r.due>0&&document.partyId)tenders.push({method:'note',amount:r.due});
+     if(tenders.length&&Math.abs(tenders.reduce((sum,p)=>sum+p.amount,0)-r.total)<=1e-6)document.tenders=tenders;
+     else if(Array.isArray(r.v7Payments)&&r.total!==0)fail('توزيع الدفع لا يطابق المستند');
+     else if(Array.isArray(r.v7Payments))delete document.tenders;
+    }
+   }
    if(['receive','pay'].includes(r.kind)){document.partyCashDirection=r.kind;document.partyBalanceDelta=(r.kind==='receive'?-1:1)*r.total;}
    if(['deposit','withdraw'].includes(r.kind))document.accountAdjustmentDirection=r.kind==='deposit'?'deposit':'withdrawal';
    if(r.warehouse){document.warehouseId=alias(warehouseAliases,r.warehouse,'مخزن المستند');document.warehouseName=r.warehouse;}
@@ -127,6 +141,16 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
    document.lines=(r.lines||[]).map((line,index)=>{
     const result={...retained(line),id:key(line.id)||docId+':line:'+(index+1),productId:alias(productAliases,line.product,'منتج السطر'),description:line.name??'',quantity:r.kind==='adjustment'?line.delta:line.qty,unitPrice:line.price,lineTotal:['sale','purchase','return'].includes(r.kind)?mobileLineTotal(line):line.lineTotal??0};
     if(line.warehouse)result.warehouseId=alias(warehouseAliases,line.warehouse,'مخزن السطر');
+    // Original phone invoices store the immutable carton size in packSnapshot.
+    // Map its physical counts to the native projection contract; do not use
+    // today's product card or change an unchanged imported native line.
+    const pack=line.packSnapshot,size=pack?.size;
+    if(Number.isSafeInteger(size)&&size>1&&result.quantity>=0&&(!line.desktop||line.qty!==line.desktop.quantity||!own(line.desktop,'packSize'))){
+     const explicit=own(pack,'boxes')||own(pack,'loose');
+     const boxes=explicit?pack.boxes:Math.floor(result.quantity/size),pieces=explicit?pack.loose:result.quantity-boxes*size;
+     if(!Number.isSafeInteger(boxes)||boxes<0||!finite(pieces)||pieces<0||boxes*size+pieces!==result.quantity)fail('عدد الكراتين والأفراد لا يطابق كمية السطر');
+     Object.assign(result,{packSize:size,boxes,pieces});
+    }
     if(own(line,'costAtSale'))result.costAtSale=clone(line.costAtSale);
     if(r.kind==='sale'&&(!r.desktop||(r.revision??0)!==(r.desktop.revision??0))){result.grossProfit=typeof line.costAtSale==='number'&&Number.isFinite(line.costAtSale)&&line.costAtSale>=0?result.lineTotal-line.qty*line.costAtSale:null;}
     if(line.lineTotalMode==='exact')result.lineTotalMode='exact';else delete result.lineTotalMode;
@@ -229,7 +253,14 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
   if(!document)continue;
   if(effectiveDocuments.has(document.id))continue;
   const account=reference(accountAliases,r.account,'حساب الحركة الحالية');
-  if(['sale','purchase'].includes(r.kind))emit(document,account,r.kind==='sale'?'in':'out',r.paid??0,r.kind);
+  if(['sale','purchase'].includes(r.kind)){
+   // Match the authoritative local payment distribution in the generated
+   // financial journal, not just the first payment account. Otherwise the
+   // final account balances can disguise the wrong posting as fake openings.
+   const payments=r.v7Payments;
+   if(Array.isArray(payments))for(const [index,p] of payments.entries())emit(document,alias(accountAliases,p.account,'حساب الدفعة'),r.kind==='sale'?'in':'out',p.amount,r.kind,payments.length===1?'':':'+index);
+   else emit(document,account,r.kind==='sale'?'in':'out',r.paid??0,r.kind);
+  }
   else if(['receive','pay','deposit','withdraw','expense','transfer','return'].includes(r.kind)){
    const direction=['receive','deposit'].includes(r.kind)||r.kind==='return'&&r.returnParentKind==='purchase'?'in':'out';
    const type=({receive:'party-receipt',pay:'party-payment',deposit:'manual-deposit',withdraw:'manual-withdrawal',transfer:'transfer-out',return:'return'})[r.kind]||r.kind;

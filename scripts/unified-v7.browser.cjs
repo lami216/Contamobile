@@ -1,29 +1,73 @@
-const fs=require('node:fs'),http=require('node:http'),assert=require('node:assert/strict'),p=require('node:path');
+const fs=require('node:fs'),assert=require('node:assert/strict'),p=require('node:path');
+const {createHash}=require('node:crypto'),{pathToFileURL}=require('node:url'),{registerHooks}=require('node:module');
+registerHooks({resolve(specifier,context,next){try{return next(specifier,context)}catch(error){if(error.code!=='ERR_MODULE_NOT_FOUND'||!specifier.startsWith('.')||/\.[a-z0-9]+$/i.test(specifier))throw error;for(const ext of ['.ts','.tsx','.js','.mjs','/index.ts'])try{return next(specifier+ext,context)}catch{}throw error}}});
 const {chromium}=require('playwright');
-const server=http.createServer((req,res)=>{
- const name=req.url.slice(1)||'index.html';
- if(!/^[\w./-]+$/.test(name)||name.includes('..')){res.writeHead(400);return res.end()}
+function fixtureAsset(uri){
+ const name=uri.slice(1)||'index.html';
+ if(!/^[\w./-]+$/.test(name)||name.includes('..'))return {status:400,body:''};
  const file='approved-runtime/'+name, asset='approved-android/app/src/main/assets/approved/'+name;
  const filename=fs.existsSync(file)?file:asset;
- if(!fs.existsSync(filename)){res.writeHead(404);return res.end()}
+ if(!fs.existsSync(filename))return {status:404,body:''};
  const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.ttf':'font/ttf','.webmanifest':'application/manifest+json'};
- res.writeHead(200,{'Content-Type':mime[p.extname(file)]||'application/octet-stream'});
  let bytes=fs.readFileSync(filename);
  if(name==='index.html')bytes=bytes.toString().replace('<script src="engine.js">','<script src="native-adapter.js"></script><script src="engine.js">');
  if(name==='app.js')bytes=bytes.toString().replace("if('serviceWorker' in navigator)",'if(false)');
- res.end(bytes);
-});
+ return {status:200,contentType:mime[p.extname(file)]||'application/octet-stream',body:Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes)};
+}
 (async()=>{
- await new Promise(done=>server.listen(0,'127.0.0.1',done));
- const base='http://127.0.0.1:'+server.address().port;
+ const base='http://127.0.0.1:47251';
+ const nativeRoot=process.env.MIRROR_NATIVE_ROOT;assert(nativeRoot,'MIRROR_NATIVE_ROOT must select the immutable Standard native engine source');
+ const {backupProjection}=await import(pathToFileURL(p.resolve(nativeRoot,'lib/desktop-cloud-backup.ts')).href);assert.equal(typeof backupProjection,'function');
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_EXE||undefined});
- const errors=[],events=[],page=await browser.newPage({viewport:{width:375,height:812}});
+ const errors=[],events=[],captures=[],page=await browser.newPage({viewport:{width:375,height:812},serviceWorkers:'block'});
+ await page.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===base?route.fulfill(fixtureAsset(url.pathname)):route.abort()});
  page.setDefaultTimeout(5000);
  page.on('pageerror',error=>{errors.push(error.message);console.log('pageerror',error.message)});
  page.on('dialog',async d=>d.accept());
- await page.exposeFunction('saveEvents',data=>events.push(...data));
+ let serverRevision=-1,backupId=null,epoch='synthetic-mirror-epoch';
+ const ctx={shopId:'shop-1',edition:'standard',deviceRef:'fixture-device',deviceId:'fixture-device',platform:'android',projectionReason:'snapshot'};
+ await page.exposeFunction('mirrorRequest',async body=>{
+  assert.equal(body.shopId,ctx.shopId);assert.equal(body.mirrorBackupVersion,1);assert.equal(typeof body.local,'string');
+  if(body.action==='status')return {epoch,revision:serverRevision,backupId};
+  assert.equal(body.action,'capture');assert.equal(body.epoch,epoch);assert(Number.isSafeInteger(body.revision)&&body.revision>serverRevision);
+  // The actual native validator and manager projection receive what the
+  // simulated Android bridge reconstructed from the exact wire chunks.
+  assert.equal(body.data.mobileState.originId,body.local);assert.equal(body.data.mobileState.users.length,0);
+  const projection=backupProjection(body.data,ctx,epoch+':'+body.revision,'fixture actor',new Date().toISOString());
+  assert(projection.every(event=>event.deviceRef===ctx.deviceRef));
+  serverRevision=body.revision;backupId=createHash('sha256').update(JSON.stringify(body.data)).digest('hex');
+  captures.push({revision:serverRevision,backupId,data:body.data,projection});events.push(...projection);
+  return {epoch,revision:serverRevision,backupId};
+ });
  await page.addInitScript(()=>{
-  const result=(id,data)=>setTimeout(()=>window.__nativeResult(id,data),5);
+  const result=(id,data)=>setTimeout(()=>window.__nativeResult(id,data),5),transfers=new Map();
+  function dispatchMirror(callback,action,data){
+   const {transferId,shopId,local}=data;
+   try{
+    if(!transferId||shopId!=='shop-1'||!local)throw Error('Invalid bridge scope');
+    if(action==='mirror-begin'){
+     if(navigator.onLine===false)throw Error('Offline fixture');
+     if(transfers.has(transferId)||!Number.isSafeInteger(data.size)||data.size<1||data.size>64*1024*1024+8192)throw Error('Invalid begin');
+     transfers.set(transferId,{shopId,local,size:data.size,offset:0,bytes:new Uint8Array(data.size)});return result(callback,{});
+    }
+    const t=transfers.get(transferId);if(!t||t.shopId!==shopId||t.local!==local){if(action==='mirror-cancel')return result(callback,{});throw Error('Missing transfer');}
+    if(action==='mirror-cancel'){transfers.delete(transferId);return result(callback,{});}
+    if(action==='mirror-part'){
+     const part=atob(data.data);if(t.offset!==data.offset||!part.length||part.length>49152||t.offset+part.length>t.size)throw Error('Invalid chunk');
+     for(let n=0;n<part.length;n++)t.bytes[t.offset+n]=part.charCodeAt(n);t.offset+=part.length;return result(callback,{offset:t.offset});
+    }
+    if(action==='mirror-finish'){
+     if(t.offset!==t.size||navigator.onLine===false)throw Error('Incomplete or offline transfer');
+     const fields=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(t.bytes));if(fields.shopId!==shopId||fields.local!==local)throw Error('Wire scope mismatch');
+     return window.mirrorRequest(fields).then(value=>{t.reply=new TextEncoder().encode(JSON.stringify(value));return result(callback,{size:t.reply.length})},e=>result(callback,{error:String(e)}));
+    }
+    if(action==='mirror-read'){
+     if(!t.reply||data.offset<0||data.size<1||data.offset+data.size>t.reply.length)throw Error('Invalid read');
+     let raw='';for(const byte of t.reply.subarray(data.offset,data.offset+data.size))raw+=String.fromCharCode(byte);return result(callback,{data:btoa(raw)});
+    }
+    throw Error('Unsupported mirror action');
+   }catch(e){return result(callback,{error:e.message})}
+  }
   const valid={valid:true,deviceId:'phone-123',license:{customerName:'Owner',storeName:'Shop',type:'permanent'}};
   window.NativeHost={activationStatus:id=>result(id,{valid:false,deviceId:'phone-123',code:'LICENSE_REQUIRED'}),
    activationContinue(){location.href='/index.html'},v7Entry(offline){location.href='/activation.html'+(offline?'#offline':'')},v7Trial:()=>false,installActivation(id,content){result(id,content==='signed-test'?valid:{error:'Invalid'})},
@@ -41,7 +85,8 @@ const server=http.createServer((req,res)=>{
     }
     if(action==='inspect')return result(id,{proposal:{shopId:'shop-1',name:'Shop'}});
     if(action==='accept')return result(id,data);
-    if(action==='sync'){saveEvents(data.events);return result(id,{accepted:data.events.map(e=>e.id)})}
+    if(action.startsWith('mirror-'))return dispatchMirror(id,action,data);
+    if(action==='sync')return result(id,{error:'Legacy sync is not the three-mode mirror contract'});
     result(id,{});
    }
   };
@@ -91,7 +136,13 @@ const server=http.createServer((req,res)=>{
  await page.setViewportSize({width:375,height:812});
  await login('mirror','password');await page.waitForURL(base+'/index.html');await page.waitForSelector('#site-auth-form');
  await fill('[name=username]','seller');await fill('[name=password]','test-password');await click('[data-action="site:setup"]');await page.waitForSelector('.app-head');
- await page.waitForFunction(()=>window.ContaMirror?.shopId==='shop-1');
+ await page.waitForFunction(()=>window.ContaMirror?.shopId==='shop-1'&&window.ContaMirrorController);
+ const capture=async()=>{
+  await page.waitForFunction(()=>window.ContaMirrorController&&!window.ContaMirrorController.flight);
+  await page.evaluate(()=>window.ContaMirrorController.run(true));
+  assert(captures.length,'Mirror must capture a full snapshot');return captures.at(-1);
+ };
+ await capture();
  const act=async action=>{await page.evaluate(action=>globalThis.act(action),action);await page.waitForTimeout(120)};
  const state=()=>page.evaluate(()=>({records:S.records,accounts:S.accounts,parties:S.parties,products:S.products,cart,view,modal}));
  const field=async(n,v)=>fill('#sheet-form [name="'+n+'"]',String(v));
@@ -127,17 +178,32 @@ const server=http.createServer((req,res)=>{
  assert.equal(s.products.at(-1).qty,60);
  assert.equal(s.accounts.find(a=>String(a.id)===first).balance,120);assert.equal(s.parties.at(-1).balance,100);
  assert.equal(events.some(e=>e.kind==='sale'),false);
- await page.evaluate(()=>{delete navigator.onLine;window.dispatchEvent(new Event('online'))});await page.waitForTimeout(600);console.log('mirror',events.length);
- assert(events.some(e=>e.kind==='sale'&&e.total===220&&e.due===100));
+ await page.evaluate(()=>{delete navigator.onLine;window.dispatchEvent(new Event('online'))});
+ const firstMirror=await capture();const firstSale=firstMirror.projection.find(e=>e.kind==='sale');
+ assert(firstSale&&firstSale.total===220&&firstSale.paid===120&&firstSale.due===100&&firstSale.profit===44&&firstSale.action==='create');
+ assert(firstSale.lines[0].boxes===1&&firstSale.lines[0].pieces===2&&firstSale.tenders[1].amount===100);
+ assert(firstMirror.data.backup.collections.documents.some(d=>d.id===firstSale.entityId&&d.total===220&&d.dueTotal===100));
+ console.log('Native mirror first revision verified',firstMirror.revision);
  console.log('carton, split, balance, mirror OK');
  await act("source:"+sale.id);await act("pos:line:"+id);await field("v7loose",3);await act("pos:save-line");
  await act("pos:checkout");await act("post-sale");s=await state();
  const updated=s.records.find(r=>r.id===sale.id);
  assert.equal(updated.total,230);assert.equal(updated.due,110);assert.equal(s.products.at(-1).qty,59);
+ const editedMirror=await capture(),editSale=editedMirror.projection.find(e=>e.kind==='sale');
+ assert(editedMirror.revision>firstMirror.revision);assert(editSale&&editSale.entityId===firstSale.entityId&&editSale.total===230&&editSale.due===110&&editSale.action==='create');
+ assert.equal(editSale.lines[0].quantity,23);assert.equal(editSale.tenders[1].amount,110);
+ const savedEdited=editedMirror.data.mobileState.records.find(r=>String(r.id)===String(sale.id));assert(savedEdited.revisions.some(r=>r.total===220));
+ assert(editedMirror.data.backup.collections.auditEvents.length>firstMirror.data.backup.collections.auditEvents.length,'Exported audit must retain edit evidence');
  await act("void:"+sale.id);await act("confirm-void");s=await state();
  assert.equal(s.records.find(r=>r.id===sale.id).voided,true);assert.equal(s.products.at(-1).qty,82);assert.equal(s.accounts.find(a=>String(a.id)===first).balance,0);assert.equal(s.parties.at(-1).balance,0);
- await page.evaluate(()=>window.dispatchEvent(new Event('online')));await page.waitForTimeout(600);
- assert(events.some(e=>e.kind==='sale'&&e.action==='void'));assert(events.some(e=>e.kind==='sale'&&e.action==='update'&&e.total===230));
+ const voidMirror=await capture(),voidSale=voidMirror.projection.find(e=>e.kind==='sale');
+ assert(voidMirror.revision>editedMirror.revision);assert(voidSale&&voidSale.entityId===firstSale.entityId&&voidSale.action==='void'&&voidSale.total===230);
+ const voidRecord=voidMirror.data.mobileState.records.find(r=>String(r.id)===String(sale.id));assert(voidRecord.voided&&voidRecord.revisions.some(r=>r.total===220)&&voidRecord.revisions.some(r=>r.total===230));
+ assert(voidMirror.data.backup.collections.auditEvents.length>editedMirror.data.backup.collections.auditEvents.length,'Exported audit must retain void evidence');
+ // Manager rows are the authoritative current projection, not a fabricated
+ // legacy delta stream. Each revision is separately captured and auditable.
+ assert(editedMirror.data.backup.collections.documents.some(d=>d.id===firstSale.entityId&&d.total===230&&d.status==='posted'));
+ assert(voidMirror.data.backup.collections.documents.some(d=>d.id===firstSale.entityId&&d.status==='voided'));
  console.log('wholesale, edit, cancellation, mirror delta OK');
 
  await act('go:reports'); await act('report:performance');
@@ -154,12 +220,37 @@ const server=http.createServer((req,res)=>{
  await act('pos:party');await act('pos:new-party');await field('name','مورد تجريبي');await act('pos:save-party');await act('post-sale');
  s=await state(); const purchase=s.records.find(r=>r.kind==='purchase');
  assert.equal(purchase.total,352);assert.equal(purchase.paid,120);assert.equal(purchase.due,232);assert.equal(s.products.at(-1).qty,126);
- await page.evaluate(()=>window.dispatchEvent(new Event('online')));await page.waitForTimeout(600);assert(events.some(e=>e.kind==='purchase'&&e.total===352));
+ const purchaseMirror=await capture();assert(purchaseMirror.projection.some(e=>e.kind==='purchase'&&e.total===352&&e.paid===120&&e.due===232));
  console.log('split purchase OK');
+ // Recreate a synthetic pre-upgrade IndexedDB state without the migration marker.
+ // Use the real app database and reload the entire original green UI twice.
+ await page.waitForFunction(()=>!window.ContaMirrorController?.flight);
+ const expectedNames=await page.evaluate(async({id,saleId,purchaseId})=>{
+  const {ShopDatabase}=await import('/database.js');const db=new ShopDatabase();
+  const row=await db.get('snapshots','shop');delete row.state.compactProductNamesV1;
+  const product=row.state.products.find(p=>p.id===id);
+  product.name='Long catalogue label with hyphen - custom package size';
+  const sale=row.state.records.find(r=>r.id===saleId),purchase=row.state.records.find(r=>r.id===purchaseId);
+  sale.lines[0].name='Original historic invoice label with its own wording';
+  purchase.lines[0].name='Historic purchase label and description';
+  await db.put('snapshots',row);
+  db.db?.close();
+  return {products:row.state.products,records:row.state.records,accounts:row.state.accounts,parties:row.state.parties};
+ },{id,saleId:sale.id,purchaseId:purchase.id});
+ for(let boot=0;boot<2;boot++){
+  await page.reload();await page.waitForSelector('.app-head');
+  const actual=await page.evaluate(async()=>{
+   const {ShopDatabase}=await import('/database.js');const db=new ShopDatabase(),row=await db.get('snapshots','shop');
+   db.db?.close();return {marker:row.state.compactProductNamesV1,persisted:{products:row.state.products,records:row.state.records,accounts:row.state.accounts,parties:row.state.parties},live:{products:S.products,records:S.records,accounts:S.accounts,parties:S.parties}};
+  });
+  assert.equal(actual.marker,true);assert.deepEqual(actual.persisted,expectedNames);assert.deepEqual(actual.live,expectedNames);
+ }
+ console.log('pre-upgrade long catalogue and historic document labels persist across two boots');
+
  assert.deepEqual(errors,[]);
  
  assert(events.some(evt=>evt.kind==='sale'&&evt.lines[0].boxes===1&&evt.lines[0].pieces===2&&evt.tenders[1].amount===100));
  
  }catch(e){console.log((await page.locator('body').innerText()).slice(0,600));await photo('failed');throw e}
  finally{await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,17 +1,11 @@
-// One-time, reversible rename of the current catalogue and its document labels.
+// Preserve the existing catalogue and historic document labels on upgrades.
+// Older builds truncated two or more words during the first boot. Keep the
+// migration marker for compatible state, but perform no lossy rename. Names
+// already compacted by older releases are not guessed or rewritten.
 export function shortenProductNames(state){
   if(state.compactProductNamesV1)return false;
-  const used=new Set(),names=new Map(),oldNames=new Map();
-  for(const product of state.products){
-    const base=product.name.split(/[—–]/)[0].trim().split(/\s+/).slice(0,2).join(' ')||product.name;
-    let name=base,index=2;while(used.has(name))name=base+index++;
-    used.add(name);names.set(product.id,name);oldNames.set(product.name,name);product.name=name;
-  }
-  for(const record of state.records){
-    for(const line of record.lines||[])if(names.has(line.product))line.name=names.get(line.product);
-    if(['stocktransfer','adjustment'].includes(record.kind)&&oldNames.has(record.title))record.title=oldNames.get(record.title);
-  }
-  state.compactProductNamesV1=true;return true;
+  state.compactProductNamesV1=true;
+  return true;
 }
 export function fitProductNames(root){
   for(const element of root.querySelectorAll('.warehouse-product-name,.pos-table-name strong,.pos-result-copy strong,.document-line-name strong')){

@@ -31,7 +31,8 @@ final class UnifiedRoutes {
                 && (uri.getRawFragment()==null || uri.getRawFragment().matches("ticket=[a-f0-9]{64}"));
             if (uri.getRawFragment()!=null) return false;
             if ("POST".equals(method)) return "/v7/pos/start".equals(path) ||
-                "/v7/pos/desktop".equals(path) || "/v7/logout".equals(path);
+                "/v7/pos/desktop".equals(path) || "/v7/pos/backups".equals(path) ||
+                "/v7/logout".equals(path);
             if (!"GET".equals(method) || !path.startsWith(CANONICAL_ROOT)) return false;
             String relative=path.substring(CANONICAL_ROOT.length());
             return relative.matches("[a-zA-Z0-9_-]+\\.(js|css)") ||

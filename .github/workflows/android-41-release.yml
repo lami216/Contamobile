@@ -16,6 +16,7 @@ jobs:
     env:
       PLAYWRIGHT_MODULE: ${{ github.workspace }}/parity-browser/node_modules/playwright
       PLAYWRIGHT_USE_BUNDLED: '1'
+      MIRROR_NATIVE_ROOT: ${{ github.workspace }}/mirror-native-source
       DESKTOP_MAIN_SOURCE: ${{ github.workspace }}/desktop-0130-source
       DESKTOP_0130_ROOT: ${{ github.workspace }}/desktop-0130-source
       DESKTOP_LATEST_ROOT: ${{ github.workspace }}/desktop-consumer
@@ -63,11 +64,20 @@ jobs:
           ref: 0076de06cd20b5f0dfd83918a264373aa3df0071
           path: desktop-consumer
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: lami216/offline-conta
+          ref: d05c7bb2c966cc4b30d32f0335760ff221dd6259
+          path: mirror-native-source
+          persist-credentials: false
       - name: Require immutable Desktop source and paired consumer heads
         run: |
           test "$(git -C desktop-0130-source rev-parse HEAD)" = 2327ccc83b3f76f7a30d13c0ca8d356c4cd7483b
           test "$(git -C desktop-consumer rev-parse HEAD)" = 0076de06cd20b5f0dfd83918a264373aa3df0071
           test "$(git -C desktop-consumer rev-parse HEAD^{tree})" = 609d3ca450b94ad591a7747f718e80deb472afda
+          test "$(git -C mirror-native-source rev-parse HEAD)" = d05c7bb2c966cc4b30d32f0335760ff221dd6259
+          test "$(git -C mirror-native-source rev-parse HEAD^{tree})" = e44bf5b18df8af485f4ac1ba8d1d79c91b87b5e8
+          test "$(git -C mirror-native-source hash-object lib/desktop-cloud-backup.ts)" = b9d9dba05cb55e3f0e631a152451a6f2646b957f
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
@@ -91,7 +101,8 @@ jobs:
         run: |
           APPROVED_RUNTIME_DIR=approved-runtime node --test scripts/test-mirror-json-wire.mjs
           node --test scripts/mobile-sync.test.mjs scripts/test-shop-day.mjs scripts/test-shop-ledger.mjs
-          node scripts/unified-v7.browser.cjs
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --prefix mirror-native-source --no-audit --no-fund
+          node --experimental-transform-types scripts/unified-v7.browser.cjs
       - name: Preserve existing source comparisons and domain regressions
         run: node scripts/test-862-regressions.mjs
       - name: Compare new rules with the exact Desktop 870 source
@@ -244,7 +255,7 @@ jobs:
           assert "package: name='mr.alkarna.mobile.approved.test'" in test
           source=[p for p in subprocess.check_output(['git','ls-files'],text=True).splitlines() if p.startswith(('approved-runtime/','approved-android/app/src/androidTest/','approved-android/release41-androidTest/','approved-android/app/src/main/java/','approved-android/app/src/test/','scripts/test-release42-android-upgrade.sh','scripts/retrieve-release41-apks.py','.github/workflows/android-41-release.yml','approved-android/contatools-public.json','approved-android/app/build.gradle','approved-android/recovery-release.properties','scripts/RecoveryFailureCheck.java','scripts/RecoveryFailureProbe.java','scripts/RegistrationPolicyCheck.java','scripts/RegistrationPolicyProbe.java','scripts/original-v39-jvm-cases.json','scripts/verify-parity0130-package.mjs','scripts/verify-native-jvm-results.py','scripts/verify-contatools-apk.py','scripts/prepare-approved-signing.py','approved-android/signing-certificate.sha256','approved-android/app/src/main/AndroidManifest.xml'))]
           files=['alkarna-1.0.41-v42.apk','app-release-androidTest.apk','baseline-v27.apk','baseline-v39.apk','baseline-v40.apk','baseline-v41.apk','jvm-summary.json']
-          result={'schema':'alkarna-release42-signed-inputs-v1','desktopSource':'2327ccc83b3f76f7a30d13c0ca8d356c4cd7483b','desktopConsumerSource':'0076de06cd20b5f0dfd83918a264373aa3df0071','desktopConsumerTree':'609d3ca450b94ad591a7747f718e80deb472afda','sourceHead':os.environ['GITHUB_SHA'],'runId':os.environ['GITHUB_RUN_ID'],'versionCode':42,'versionName':'1.0.41','originals':json.loads((root/'originals.json').read_text()),'files':{f:hashlib.sha256((root/f).read_bytes()).hexdigest() for f in files},'sourceFiles':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in source}}
+          result={'schema':'alkarna-release42-signed-inputs-v1','desktopSource':'2327ccc83b3f76f7a30d13c0ca8d356c4cd7483b','desktopConsumerSource':'0076de06cd20b5f0dfd83918a264373aa3df0071','desktopConsumerTree':'609d3ca450b94ad591a7747f718e80deb472afda','mirrorNativeSource':'d05c7bb2c966cc4b30d32f0335760ff221dd6259','mirrorNativeTree':'e44bf5b18df8af485f4ac1ba8d1d79c91b87b5e8','sourceHead':os.environ['GITHUB_SHA'],'runId':os.environ['GITHUB_RUN_ID'],'versionCode':42,'versionName':'1.0.41','originals':json.loads((root/'originals.json').read_text()),'files':{f:hashlib.sha256((root/f).read_bytes()).hexdigest() for f in files},'sourceFiles':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in source}}
           (root/'inputs.json').write_text(json.dumps(result,indent=2)+'\n')
           PY
       - uses: actions/upload-artifact@v4
