@@ -1,3 +1,4 @@
+import {canParty,partyGate} from './party-role.js';
 import {activePartyOpening,partyOpeningCommand,partyOpeningNetBalance,partyOpeningPreview,partyOpeningPermission} from './party-opening-domain.js';
 import {createPartyWithOpening} from './party-create.js';
 
@@ -14,7 +15,9 @@ export function installPartyOpeningFeatures(api){
  const text=value=>language()==='fr'?partyOpeningFrench[value]||value:value;
  const escape=value=>api.escape?api.escape(value):String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const actor=()=>typeof api.actor==='function'?api.actor():api.actor;
- const can=()=>api.can(partyOpeningPermission());
+ const creationRole=()=>creationMode()==='pos-new-party'?(saleType==='sale'?'customer':'supplier'):partyType;
+ const roleFor=(command,id)=>command?.startsWith('party-opening-create')?creationRole():command==='party-opening'?party(id)?.type:command==='party-opening-edit'||command==='party-opening-void'?party(state().records.find(r=>r.id===Number(id))?.party)?.type:command==='party-opening-void-confirm'?party(state().records.find(r=>r.id===voidTarget?.id)?.party)?.type:party(draft?.partyId??selected)?.type;
+ const can=role=>canParty(role||roleFor(), 'opening',api.can);
  const currentModal=()=>api.getModal?api.getModal():typeof api.modal==='function'?api.modal():typeof modal!=='undefined'?modal:api.modal;
  const redraw=()=>api.render?api.render():render();
  const show=value=>{if(api.setModal)api.setModal(value);else if(api.showModal)api.showModal(value);else if(api.show)api.show(value);else modal=value;return redraw()};
@@ -33,7 +36,7 @@ export function installPartyOpeningFeatures(api){
   return `${toggle}<div id="party-create-opening" class="feature-fields"><div class="pair">${field('الاتجاه',`<select name="openingDirection"><option value="receivable" ${creation.openingDirection==='receivable'?'selected':''}>${escape(text('لنا'))}</option><option value="payable" ${creation.openingDirection==='payable'?'selected':''}>${escape(text('علينا'))}</option></select>`)}${field('المبلغ',`<input name="openingAmount" type="text" inputmode="decimal" data-pos-select-all value="${escape(creation.openingAmount)}">`)}</div>${noteButton}${creation.noteExpanded?`<div id="party-create-note">${field('ملاحظة',`<input name="openingNote" maxlength="1000" dir="auto" value="${escape(creation.openingNote)}">`)}</div>`:''}</div>`;
  }
  function load(partyId,record){
-  if(!can())throw Error(text('لا تسمح صلاحيات حسابك بإدارة رصيد بداية الأطراف'));
+  if(!can(party(partyId)?.type))throw Error(text('لا تسمح صلاحيات حسابك بإدارة رصيد بداية الأطراف'));
   if(record&&!editable(record))throw Error(text('مستند رصيد البداية غير قابل للتعديل بهذه الطريقة'));
   const p=party(partyId);if(!p)throw Error(text('الطرف غير موجود'));
   draft={partyId:p.id,...(record?{documentId:record.id,expectedRevision:record.revision}:{}),direction:record?.partyOpeningDirection||'receivable',amount:record?String(record.partyOpeningAmount):'',note:typeof record?.note==='string'?record.note:'',reason:''};review=null;noteExpanded=Boolean(draft.note.trim());
@@ -47,20 +50,25 @@ export function installPartyOpeningFeatures(api){
  const previewHtml=value=>`<div class="panel">${[['الرصيد الحالي',value.before],['التغيير',value.delta],['الرصيد بعد العملية',value.after]].map(([label,value])=>`<div class="report-line"><span>${escape(text(label))}</span>${amount(value)}</div>`).join('')}</div>`;
  const group={
   handles:command=>command.startsWith('party-opening'),
-  permission:command=>command==='party-opening-page'?null:partyOpeningPermission(),
+  canonicalIntent(command){
+   if(command==='party-opening-save'&&draft&&review&&currentModal()==='feature-party-opening-review')return {type:draft.documentId?'party-opening.update':'party-opening.post',partyId:draft.partyId,...(draft.documentId?{documentId:draft.documentId,expectedRevision:draft.expectedRevision}:{}),direction:draft.direction,amount:Number(draft.amount),note:draft.note,reason:draft.reason};
+   if(command==='party-opening-void-confirm'&&voidTarget&&currentModal()==='feature-party-opening-void')return {type:'party-opening.void',documentId:voidTarget.id,expectedRevision:voidTarget.revision,reason:api.form().reason};
+   return null;
+  },
+  permission:(command,id)=>command==='party-opening-page'?partyGate(party(selected)?.type,'view'):partyGate(roleFor(command,id),'opening'),
   panel(value){
-   const p=typeof value==='object'?value:party(value);if(!p)return'';
+   const p=typeof value==='object'?value:party(value);if(!p||p.type==='trader'&&!canParty(p.type,'view',api.can))return'';
    const records=state().records.filter(r=>r.kind==='party-opening'&&r.party===p.id),opening=localized(()=>activePartyOpening(state(),p.id));
-   const launch=can()&&!p.archived&&(!opening||editable(opening))?button(opening?'تعديل رصيد البداية':'إضافة رصيد البداية','party-opening',p.id):'';
+   const launch=can(p.type)&&!p.archived&&(!opening||editable(opening))?button(opening?'تعديل رصيد البداية':'إضافة رصيد البداية','party-opening',p.id):'';
    const pages=Math.max(1,Math.ceil(records.length/50));historyPage=Math.min(historyPage,pages);
-   const rows=records.slice((historyPage-1)*50,historyPage*50).map(r=>`<tr><td>${escape(r.date)}</td><td><button type="button" class="feature-row-name" data-action="invoice:${r.id}">${escape(r.number)}</button></td><td>${amount(r.partyOpeningContribution??r.partyBalanceDelta??0)}</td><td>${escape(text(r.voided?'ملغى':'فعال'))}</td><td>${can()&&!r.voided&&editable(r)?button('تعديل رصيد البداية','party-opening-edit',r.id)+button('إلغاء رصيد البداية','party-opening-void',r.id,'negative'):''}</td></tr>`).join('');
+   const rows=records.slice((historyPage-1)*50,historyPage*50).map(r=>`<tr><td>${escape(r.date)}</td><td><button type="button" class="feature-row-name" data-action="invoice:${r.id}">${escape(r.number)}</button></td><td>${amount(r.partyOpeningContribution??r.partyBalanceDelta??0)}</td><td>${escape(text(r.voided?'ملغى':'فعال'))}</td><td>${can(p.type)&&!r.voided&&editable(r)?button('تعديل رصيد البداية','party-opening-edit',r.id)+button('إلغاء رصيد البداية','party-opening-void',r.id,'negative'):''}</td></tr>`).join('');
    const history=rows?`<details class="feature-details"><summary>${escape(text('سجل رصيد البداية'))}</summary>${(api.boundedTableHtml||((x)=>x))(`<div class="register-table-shell"><div class="register-scroll"><table class="register-table"><thead><tr><th>${language()==='fr'?'Date':'التاريخ'}</th><th>${language()==='fr'?'Document':'المستند'}</th><th>${escape(text('المبلغ'))}</th><th>${language()==='fr'?'État':'الحالة'}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`)}</details>`:'';
    const paging=pages>1?`<div class="management-actions">${historyPage>1?button(language()==='fr'?'Précédent':'السابق','party-opening-page',historyPage-1):''}<span>${historyPage} / ${pages}</span>${historyPage<pages?button(language()==='fr'?'Suivant':'التالي','party-opening-page',historyPage+1):''}</div>`:'';
    return `<div class="management-actions">${launch}</div>${history}${paging}`;
   },
   openRecord(id){const record=state().records.find(r=>r.id===Number(id)&&r.kind==='party-opening');if(!record)throw Error(text('رصيد البداية غير موجود أو ملغى'));return load(record.party,record)},
   decorateSheet(html){
-   const mode=creationMode();if(!mode||!can())return html;
+   const mode=creationMode();if(!mode||!can(creationRole()))return html;
    if(!creation||creationModal!==mode){creationModal=mode;creation={name:'',phone:'',enabled:false,openingDirection:'receivable',openingAmount:'',openingNote:'',noteExpanded:false};}
    // Retain the original party/POS sheet and its primary action/style. Only
    // append the optional fields inside that same form, including after retry.

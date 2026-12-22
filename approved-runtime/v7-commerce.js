@@ -75,7 +75,7 @@ globalThis.v7Commerce=(()=>{
   const size=factor(line,p);
   if(!isPack(size)||![+f.v7boxes,+f.v7loose].every(x=>Number.isSafeInteger(x)&&x>=0)||!Number.isSafeInteger(+f.quantity)||+f.quantity!==+f.v7boxes*size+(+f.v7loose)||+f.quantity<=0)throw Error(t('راجع الكميات','Vérifiez les quantités'));
   const rate=line.packSnapshot?.rate??posUnitPrice(p);
-  return {qty:+f.quantity,price:+f.price,lineTotal:amt(+f.quantity*(+f.price)),lineTotalMode:'exact',packSnapshot:{size,rate,byBox:f.v7basis==='carton'}};
+  return {qty:+f.quantity,price:+f.price,lineTotal:amt(+f.quantity*(+f.price)),lineTotalMode:'exact',packSnapshot:{size,rate,byBox:f.v7basis==='carton',...(S.canonicalCloud?{boxes:+f.v7boxes,loose:+f.v7loose}: {})}};
  }
  let draft=null;
  const choices=()=>S.accounts.filter(a=>historicalEntityAvailable(a,'account')).map(a=>({id:String(a.id),name:a.name})).concat({id:'debt',name:t('دين','Crédit')});
@@ -115,7 +115,7 @@ globalThis.v7Commerce=(()=>{
  function start(){
   if(!draft)return;
   const plan=calculate(cartTotal(),rows(),choices().map(m=>m.id));
-  if(plan.due&&!S.parties.some(p=>p.id===S.saleParty&&p.type===(saleType==='sale'?'customer':'supplier')&&historicalEntityAvailable(p,'party')))throw Error(t('اختر العميل أو المورد لتسجيل الدين','Sélectionnez le client ou le fournisseur'));
+  if((plan.due||S.saleParty)&&!S.parties.some(p=>p.id===S.saleParty&&(p.type==='trader'||p.type===(saleType==='sale'?'customer':'supplier'))&&historicalEntityAvailable(p,'party')))throw Error(t('اختر العميل أو المورد لتسجيل الدين','Sélectionnez le client ou le fournisseur'));
   settlement=plan.paid?'paid':'note';paymentAccount=plan.payments[0]?.account??null;
   return plan;
  }

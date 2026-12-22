@@ -92,7 +92,9 @@ export function desktopToMobileState(raw){
  });
  const productById=new Map(state.products.map(row=>[row.id,row]));
  state.parties=c.parties.map(row=>{
-  const type=row.partyType??row.type??'supplier';if(!['customer','supplier'].includes(type))fail('نوع الطرف غير صالح');
+  const type=row.partyType??row.type??'supplier';if(!['customer','supplier','trader'].includes(type))fail('نوع الطرف غير صالح');
+  if(row.isArchived!==undefined&&typeof row.isArchived!=='boolean')fail('نوع أرشفة الطرف غير صالح');
+  if(type==='trader'&&(!row.name?.trim()||row.phone!=null&&typeof row.phone!=='string'||!['receivable','payable'].every(k=>typeof row[k]==='number'&&Number.isFinite(row[k])&&row[k]>=0)||(row.receivable>0&&row.payable>0)||row.net!==undefined&&row.net!==row.receivable-row.payable))fail('رصيد التاجر غير صالح');
   const net=numeric(row.receivable,'الرصيد لنا',{fallback:0,nonnegative:true})-numeric(row.payable,'الرصيد علينا',{fallback:0,nonnegative:true});
   return{...clone(row),id:reference(ids.parties,row.id??row._id,'الطرف'),canonicalId:key(row.id??row._id),desktopId:row.id??row._id,desktop:clone(row),name:row.name,phone:row.phone||'',type,balance:net===0?0:net*(type==='supplier'?-1:1),archived:row.isArchived===true};
  });

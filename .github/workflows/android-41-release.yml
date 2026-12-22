@@ -1,4 +1,4 @@
-name: AlKarna signed Android 41 · account login and store parity
+name: AlKarna signed Android 42 · account login and store parity
 on:
   push:
     branches: [release/alkarna-android-41-20261221]
@@ -7,7 +7,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: release41-android-${{ github.ref }}
+  group: release42-android-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   business:
@@ -89,6 +89,7 @@ jobs:
         env:
           NODE_PATH: ${{ github.workspace }}/parity-browser/node_modules
         run: |
+          APPROVED_RUNTIME_DIR=approved-runtime node --test scripts/test-mirror-json-wire.mjs
           node --test scripts/mobile-sync.test.mjs scripts/test-shop-day.mjs scripts/test-shop-ledger.mjs
           node scripts/unified-v7.browser.cjs
       - name: Preserve existing source comparisons and domain regressions
@@ -180,8 +181,8 @@ jobs:
     outputs:
       inputs_id: ${{ steps.inputs.outputs.artifact-id }}
     env:
-      ALKARNA_HIGHEST_DISTRIBUTED_CODE: '40'
-      ALKARNA_PREVIOUS_APK_SHA256: 9f23f6fad34d8ee408b9e57bf5beaa893602ce7171a072a209fb33233fe4e58f
+      ALKARNA_HIGHEST_DISTRIBUTED_CODE: '41'
+      ALKARNA_PREVIOUS_APK_SHA256: 0d49b0e16ccfe5e19bc72ea15c533556e845a340fbbc13c348ba8e8079b2991a
       ALKARNA_V7_ORIGIN: https://www.alkarne.online
     steps:
       - uses: actions/checkout@v4
@@ -202,49 +203,19 @@ jobs:
         with:
           gradle-version: '8.13'
       - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
-      - name: Retrieve original delivered APKs by artifact ID and pinned hash
+      - name: Retrieve the original signed v41 and prior APKs from the verified workflow
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 - <<'PY'
-          import hashlib,io,json,subprocess,zipfile
-          from pathlib import Path
-          out=Path('build-release41');out.mkdir()
-          previous=45269493072
-          head='b6d6f42e3d4250f6a1f8a5516145b48f96cb5aa4'
-          def api(path): return subprocess.check_output(['gh','api','repos/lami216/Contamobile/'+path])
-          run=json.loads(api(f'actions/runs/{previous}'))
-          assert run['head_sha']==head and run['conclusion']=='success' and run['head_branch']=='main'
-          artifacts=json.loads(api(f'actions/runs/{previous}/artifacts?per_page=100'))['artifacts']
-          def archive(identifier,name,digest):
-              found=[a for a in artifacts if a['id']==identifier and a['name']==name and not a['expired']]
-              assert len(found)==1 and found[0]['digest']=='sha256:'+digest
-              data=api(f'actions/artifacts/{identifier}/zip')
-              assert hashlib.sha256(data).hexdigest()==digest
-              return zipfile.ZipFile(io.BytesIO(data))
-          inputs=archive(14864660660,'parity0130-v40-signed-build-inputs','5326f061791d2bd511a31d15bc510d19f2853687234458907d6323470eaca9b6')
-          verified=archive(14866130088,'parity0130-v40-verified-update','bd09771ea3e6886c2fbf60469a33f9a463adf4ebbb9722c74d2d86f813786d91')
-          manifest=json.loads(inputs.read('inputs.json'))
-          assert manifest==json.loads(verified.read('verification.json'))['inputs']
-          assert manifest['sourceHead']==head and int(manifest['runId'])==previous
-          provenance=manifest['originals']
-          for version,digest in [(27,'174da0f4e076250cda7aa436f9b776d1b6bebd5c60a6cd543d5702b9ac4a55e3'),(39,'bca79ebb844ac18c65ea8ece27dc4cc3ee1aee8e5e60bae025143fb11bbe2b4d'),(40,'9f23f6fad34d8ee408b9e57bf5beaa893602ce7171a072a209fb33233fe4e58f')]:
-              filename=f'baseline-v{version}.apk'
-              name='alkarna-1.0.39-v40.apk' if version==40 else filename
-              apk=(verified if version==40 else inputs).read(name)
-              assert hashlib.sha256(apk).hexdigest()==digest==manifest['files'][name]
-              (out/filename).write_bytes(apk)
-          provenance.append({'versionCode':40,'runId':previous,'sourceHead':head,'artifactId':14866130088,'sha256':digest})
-          (out/'originals.json').write_text(json.dumps(provenance,indent=2)+'\n')
-          PY
+        run: python3 scripts/retrieve-release41-apks.py
       - name: Prepare the exact frozen phone runtime and test fixtures
         run: |
           python3 scripts/prepare-approved-android.py
           node scripts/prepare-license-fixtures.mjs
+          APPROVED_RUNTIME_DIR=approved-runtime node --test scripts/test-mirror-json-wire.mjs
           node scripts/verify-parity0130-package.mjs
-          bash -n scripts/test-release41-android-upgrade.sh
-          java scripts/RegistrationPolicyCheck.java | tee build-release41/registration-policy.txt
-          java scripts/RecoveryFailureCheck.java | tee build-release41/recovery-diagnostics.txt
+          bash -n scripts/test-release42-android-upgrade.sh
+          java scripts/RegistrationPolicyCheck.java | tee build-release42/registration-policy.txt
+          java scripts/RecoveryFailureCheck.java | tee build-release42/recovery-diagnostics.txt
           node --test scripts/test-recovery-diagnostics.mjs
       - name: Use the existing permanent signing identity
         env:
@@ -252,35 +223,35 @@ jobs:
         run: python3 scripts/prepare-approved-signing.py
       - name: Build the signed candidate and instrumentation ONCE
         run: |
-          gradle -p approved-android :app:assembleRelease :app:assembleReleaseAndroidTest :app:testReleaseUnitTest -PalkarnaVersionCode=41 -PalkarnaVersionName=1.0.40 -PalkarnaRelease41Tests=true --no-daemon --stacktrace
-          cp approved-android/app/build/outputs/apk/release/app-release.apk build-release41/alkarna-1.0.40-v41.apk
-          cp approved-android/app/build/outputs/apk/androidTest/release/app-release-androidTest.apk build-release41/app-release-androidTest.apk
-          python3 scripts/verify-native-jvm-results.py approved-android/app/build/test-results/testReleaseUnitTest build-release41/jvm-summary.json
-          python3 scripts/verify-activation-package.py build-release41/alkarna-1.0.40-v41.apk
-          python3 scripts/verify-contatools-apk.py build-release41/alkarna-1.0.40-v41.apk
-          python3 scripts/verify-approved-signature.py build-release41/baseline-v27.apk build-release41/baseline-v39.apk build-release41/baseline-v40.apk build-release41/alkarna-1.0.40-v41.apk build-release41/app-release-androidTest.apk
+          gradle -p approved-android :app:assembleRelease :app:assembleReleaseAndroidTest :app:testReleaseUnitTest -PalkarnaVersionCode=42 -PalkarnaVersionName=1.0.41 -PalkarnaRelease41Tests=true --no-daemon --stacktrace
+          cp approved-android/app/build/outputs/apk/release/app-release.apk build-release42/alkarna-1.0.41-v42.apk
+          cp approved-android/app/build/outputs/apk/androidTest/release/app-release-androidTest.apk build-release42/app-release-androidTest.apk
+          python3 scripts/verify-native-jvm-results.py approved-android/app/build/test-results/testReleaseUnitTest build-release42/jvm-summary.json
+          python3 scripts/verify-activation-package.py build-release42/alkarna-1.0.41-v42.apk
+          python3 scripts/verify-contatools-apk.py build-release42/alkarna-1.0.41-v42.apk
+          python3 scripts/verify-approved-signature.py build-release42/baseline-v27.apk build-release42/baseline-v39.apk build-release42/baseline-v40.apk build-release42/baseline-v41.apk build-release42/alkarna-1.0.41-v42.apk build-release42/app-release-androidTest.apk
       - name: Seal package identity and immutable source/build inputs
         run: |
           python3 - <<'PY'
           import hashlib,json,os,re,subprocess
           from pathlib import Path
-          root=Path('build-release41');aapt=str(Path(os.environ['ANDROID_HOME'])/'build-tools/35.0.0/aapt')
-          for file,expected in [('alkarna-1.0.40-v41.apk',('mr.alkarna.mobile.approved','41','1.0.40')),('baseline-v40.apk',('mr.alkarna.mobile.approved','40','1.0.39')),('baseline-v39.apk',('mr.alkarna.mobile.approved','39','1.0.38')),('baseline-v27.apk',('mr.alkarna.mobile.approved','27','1.0.26'))]:
+          root=Path('build-release42');aapt=str(Path(os.environ['ANDROID_HOME'])/'build-tools/35.0.0/aapt')
+          for file,expected in [('alkarna-1.0.41-v42.apk',('mr.alkarna.mobile.approved','42','1.0.41')),('baseline-v41.apk',('mr.alkarna.mobile.approved','41','1.0.40')),('baseline-v40.apk',('mr.alkarna.mobile.approved','40','1.0.39')),('baseline-v39.apk',('mr.alkarna.mobile.approved','39','1.0.38')),('baseline-v27.apk',('mr.alkarna.mobile.approved','27','1.0.26'))]:
               text=subprocess.check_output([aapt,'dump','badging',str(root/file)],text=True)
               found=re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'",text,re.M)
               assert found and found.groups()==expected and 'application-debuggable' not in text
           test=subprocess.check_output([aapt,'dump','badging',str(root/'app-release-androidTest.apk')],text=True)
           assert "package: name='mr.alkarna.mobile.approved.test'" in test
-          source=[p for p in subprocess.check_output(['git','ls-files'],text=True).splitlines() if p.startswith(('approved-runtime/','approved-android/app/src/androidTest/','approved-android/release41-androidTest/','approved-android/app/src/main/java/','approved-android/app/src/test/','scripts/test-release41-android-upgrade.sh','.github/workflows/android-41-release.yml','approved-android/contatools-public.json','approved-android/app/build.gradle','approved-android/recovery-release.properties','scripts/RecoveryFailureCheck.java','scripts/RecoveryFailureProbe.java','scripts/RegistrationPolicyCheck.java','scripts/RegistrationPolicyProbe.java','scripts/original-v39-jvm-cases.json','scripts/verify-parity0130-package.mjs','scripts/verify-native-jvm-results.py','scripts/verify-contatools-apk.py','scripts/prepare-approved-signing.py','approved-android/signing-certificate.sha256','approved-android/app/src/main/AndroidManifest.xml'))]
-          files=['alkarna-1.0.40-v41.apk','app-release-androidTest.apk','baseline-v27.apk','baseline-v39.apk','baseline-v40.apk','jvm-summary.json']
-          result={'schema':'alkarna-release41-signed-inputs-v1','desktopSource':'2327ccc83b3f76f7a30d13c0ca8d356c4cd7483b','desktopConsumerSource':'0076de06cd20b5f0dfd83918a264373aa3df0071','desktopConsumerTree':'609d3ca450b94ad591a7747f718e80deb472afda','sourceHead':os.environ['GITHUB_SHA'],'runId':os.environ['GITHUB_RUN_ID'],'versionCode':41,'versionName':'1.0.40','originals':json.loads((root/'originals.json').read_text()),'files':{f:hashlib.sha256((root/f).read_bytes()).hexdigest() for f in files},'sourceFiles':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in source}}
+          source=[p for p in subprocess.check_output(['git','ls-files'],text=True).splitlines() if p.startswith(('approved-runtime/','approved-android/app/src/androidTest/','approved-android/release41-androidTest/','approved-android/app/src/main/java/','approved-android/app/src/test/','scripts/test-release42-android-upgrade.sh','scripts/retrieve-release41-apks.py','.github/workflows/android-41-release.yml','approved-android/contatools-public.json','approved-android/app/build.gradle','approved-android/recovery-release.properties','scripts/RecoveryFailureCheck.java','scripts/RecoveryFailureProbe.java','scripts/RegistrationPolicyCheck.java','scripts/RegistrationPolicyProbe.java','scripts/original-v39-jvm-cases.json','scripts/verify-parity0130-package.mjs','scripts/verify-native-jvm-results.py','scripts/verify-contatools-apk.py','scripts/prepare-approved-signing.py','approved-android/signing-certificate.sha256','approved-android/app/src/main/AndroidManifest.xml'))]
+          files=['alkarna-1.0.41-v42.apk','app-release-androidTest.apk','baseline-v27.apk','baseline-v39.apk','baseline-v40.apk','baseline-v41.apk','jvm-summary.json']
+          result={'schema':'alkarna-release42-signed-inputs-v1','desktopSource':'2327ccc83b3f76f7a30d13c0ca8d356c4cd7483b','desktopConsumerSource':'0076de06cd20b5f0dfd83918a264373aa3df0071','desktopConsumerTree':'609d3ca450b94ad591a7747f718e80deb472afda','sourceHead':os.environ['GITHUB_SHA'],'runId':os.environ['GITHUB_RUN_ID'],'versionCode':42,'versionName':'1.0.41','originals':json.loads((root/'originals.json').read_text()),'files':{f:hashlib.sha256((root/f).read_bytes()).hexdigest() for f in files},'sourceFiles':{f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in source}}
           (root/'inputs.json').write_text(json.dumps(result,indent=2)+'\n')
           PY
       - uses: actions/upload-artifact@v4
         id: inputs
         with:
-          name: release41-v41-signed-build-inputs
-          path: build-release41/
+          name: release42-v42-signed-build-inputs
+          path: build-release42/
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
@@ -309,7 +280,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.build.outputs.inputs_id }}
-          path: build-release41
+          path: build-release42
           merge-multiple: true
       - name: Enable isolated VM acceleration
         run: |
@@ -318,7 +289,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         env:
-          ANDROID_RELEASE41_MODE: native
+          ANDROID_RELEASE42_MODE: native
         with:
           api-level: 36
           arch: x86_64
@@ -326,13 +297,13 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           disable-animations: true
-          script: bash scripts/test-release41-android-upgrade.sh
+          script: bash scripts/test-release42-android-upgrade.sh
       - uses: actions/upload-artifact@v4
         id: proof
         if: always()
         with:
-          name: release41-v41-native-proof
-          path: android-release41-proof/
+          name: release42-v42-native-proof
+          path: android-release42-proof/
           retention-days: 30
           if-no-files-found: error
   upgrade:
@@ -342,7 +313,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        baseline: [27, 39, 40]
+        baseline: [27, 39, 40, 41]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -359,7 +330,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.build.outputs.inputs_id }}
-          path: build-release41
+          path: build-release42
           merge-multiple: true
       - name: Enable isolated VM acceleration
         run: |
@@ -368,7 +339,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         env:
-          ANDROID_RELEASE41_MODE: upgrade
+          ANDROID_RELEASE42_MODE: upgrade
           UPGRADE_BASELINE: ${{ matrix.baseline }}
         with:
           api-level: 36
@@ -376,12 +347,12 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           disable-animations: true
-          script: bash scripts/test-release41-android-upgrade.sh
+          script: bash scripts/test-release42-android-upgrade.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release41-v41-upgrade-v${{ matrix.baseline }}-proof
-          path: android-release41-proof/
+          name: release42-v42-upgrade-v${{ matrix.baseline }}-proof
+          path: android-release42-proof/
           retention-days: 30
           if-no-files-found: error
   verified:
@@ -391,32 +362,37 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.build.outputs.inputs_id }}
-          path: build-release41
+          path: build-release42
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
-          pattern: release41-v41-*-proof
+          pattern: release42-v42-*-proof
           path: verified-proof
       - name: Require matching successful results for the identical signed build
         run: |
           python3 - <<'PY'
           import hashlib,json,os
           from pathlib import Path
-          inputs=json.loads(Path('build-release41/inputs.json').read_text());results=[]
+          inputs=json.loads(Path('build-release42/inputs.json').read_text());results=[]
+          assert inputs['schema']=='alkarna-release42-signed-inputs-v1' and inputs['versionCode']==42 and inputs['versionName']=='1.0.41' and inputs['sourceHead']==os.environ['GITHUB_SHA'] and inputs['runId']==os.environ['GITHUB_RUN_ID']
+          assert inputs['files']['baseline-v41.apk']=='0d49b0e16ccfe5e19bc72ea15c533556e845a340fbbc13c348ba8e8079b2991a'
           for path in Path('verified-proof').rglob('result.json'):
               result=json.loads(path.read_text());assert result['passed'] and result['sourceHead']==os.environ['GITHUB_SHA'] and result['runId']==os.environ['GITHUB_RUN_ID']
-              assert result['schema']=='alkarna-release41-android-result-v1'
-              assert result['candidateSha256']==inputs['files']['alkarna-1.0.40-v41.apk'] and result['testApkSha256']==inputs['files']['app-release-androidTest.apk']
+              assert result['schema']=='alkarna-release42-android-result-v1'
+              assert result['candidateSha256']==inputs['files']['alkarna-1.0.41-v42.apk'] and result['testApkSha256']==inputs['files']['app-release-androidTest.apk']
               if result['mode']=='native':assert result['nativeTestCount']==75
-              else:assert len(result['checks'])==8 and all(c['passed'] for c in result['checks'])
+              else:
+                  assert result['mode']=='upgrade'
+                  assert len(result['checks'])==8 and all(c['passed'] and int(c['baseline'])==int(result['baseline']) for c in result['checks'])
+                  assert {(c['activation'],c['phase']) for c in result['checks']}=={(activation,phase) for activation in ('temporary','perpetual') for phase in ('before','after','cold-restart','repeat-after')}
               results.append(result)
-          assert len(results)==4 and sum(r['mode']=='native' for r in results)==1 and {int(r['baseline']) for r in results if r['mode']=='upgrade'}=={27,39,40}
-          apk=Path('build-release41/alkarna-1.0.40-v41.apk');assert hashlib.sha256(apk.read_bytes()).hexdigest()==inputs['files'][apk.name]
+          assert len(results)==5 and sum(r['mode']=='native' for r in results)==1 and {int(r['baseline']) for r in results if r['mode']=='upgrade'}=={27,39,40,41}
+          apk=Path('build-release42/alkarna-1.0.41-v42.apk');assert hashlib.sha256(apk.read_bytes()).hexdigest()==inputs['files'][apk.name]
           out=Path('verified-candidate');out.mkdir();(out/apk.name).write_bytes(apk.read_bytes());(out/'verification.json').write_text(json.dumps({'inputs':inputs,'results':results},indent=2)+'\n')
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: release41-v41-verified-update
+          name: release42-v42-verified-update
           path: verified-candidate/
           compression-level: 0
           retention-days: 30

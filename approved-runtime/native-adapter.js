@@ -31,7 +31,37 @@
   licenseStatus:()=>call('activationStatus'),
   activation:()=>NativeHost.openActivation()
  };
- window.NativeFiles.ownerRecovery=(command,value='')=>call('ownerRecovery',command,value);
+   let mirrorQueue=Promise.resolve();
+  const mirrorTransfer=async data=>{
+    const id=crypto.randomUUID(),scope={shopId:data.shopId,local:data.local,transferId:id};
+    // Use the same callback id at both ends. Large data stays chunked.
+    const callPart=(action,payload={},timeout=60000)=>{const callback=crypto.randomUUID();return request(callback,timeout,()=>NativeHost.unified(callback,action,JSON.stringify({...scope,...payload})))};
+    const bytes=new TextEncoder().encode(JSON.stringify(data)),chunk=48*1024;
+    if(!bytes.length||bytes.length>64*1024*1024+8192)throw Error('Mirror backup exceeds size limit');
+    try{
+     await callPart('mirror-begin',{size:bytes.length});
+     for(let offset=0;offset<bytes.length;offset+=chunk){
+      const part=bytes.subarray(offset,offset+chunk);let raw='';for(const value of part)raw+=String.fromCharCode(value);
+      const answer=await callPart('mirror-part',{offset,data:btoa(raw)});
+      if(answer.offset!==offset+part.length)throw Error('Mirror chunk not accepted');
+     }
+     const response=await callPart('mirror-finish',{},180000);
+     if(!Number.isSafeInteger(response.size)||response.size<1||response.size>64*1024*1024+8192)throw Error('Invalid mirror response size');
+     const result=new Uint8Array(response.size);
+     for(let offset=0;offset<result.length;offset+=chunk){
+      const size=Math.min(chunk,result.length-offset),answer=await callPart('mirror-read',{offset,size}),raw=atob(answer.data);
+      if(raw.length!==size)throw Error('Incomplete mirror reply');
+      for(let i=0;i<size;i++)result[offset+i]=raw.charCodeAt(i);
+     }
+     return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(result));
+    }finally{await callPart('mirror-cancel').catch(()=>{})}
+  };
+  window.NativeFiles.mirrorBackups=data=>{
+    const job=mirrorQueue.then(()=>mirrorTransfer(data));
+    mirrorQueue=job.catch(()=>{});return job;
+  };
+
+window.NativeFiles.ownerRecovery=(command,value='')=>call('ownerRecovery',command,value);
  window.NativeFiles.deviceLifecycle=(command,payload={})=>{const id=crypto.randomUUID();return request(id,command==='bootstrap-preview'?600000:60000,()=>NativeHost.deviceLifecycle(id,command,JSON.stringify(payload)))};
  window.NativeFiles.accountingReset=(command,payload={})=>call('accountingReset',command,JSON.stringify(payload));
  window.NativeFiles.closeAfterAccountingReset=receipt=>call('accountingReset','exit-after-reset',JSON.stringify({...receipt,purpose:'accounting-reset-exit'}));

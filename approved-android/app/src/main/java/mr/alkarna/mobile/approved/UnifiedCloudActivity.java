@@ -16,7 +16,9 @@ public final class UnifiedCloudActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         String ticket=getIntent().getStringExtra("ticket");
         getIntent().removeExtra("ticket");
-        String checkout=UnifiedRoutes.checkout(ticket);
+        boolean canonical=getIntent().getBooleanExtra("canonical",false);
+        getIntent().removeExtra("canonical");
+        String checkout=UnifiedRoutes.checkout(ticket,canonical);
         if(checkout==null){finish();return;}
         view=new WebView(this);setContentView(view);
         if(Build.VERSION.SDK_INT>=30){
@@ -28,16 +30,16 @@ public final class UnifiedCloudActivity extends Activity {
         }
         WebSettings settings=view.getSettings();
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
-        settings.setDomStorageEnabled(false);settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(canonical);settings.setJavaScriptEnabled(true);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         view.setWebChromeClient(new WebChromeClient());
         view.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
-                return !UnifiedRoutes.allows(r.getUrl().toString(),true);
+                return !UnifiedRoutes.allows(r.getUrl().toString(),true,canonical,r.getMethod());
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
-                if(UnifiedRoutes.allows(r.getUrl().toString(),r.isForMainFrame()))return null;
+                if(UnifiedRoutes.allows(r.getUrl().toString(),r.isForMainFrame(),canonical,r.getMethod()))return null;
                 return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
             }
         });

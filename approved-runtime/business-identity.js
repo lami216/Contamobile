@@ -1,12 +1,13 @@
 // Desktop 862 read/party identity contracts, adapted only to the phone's IDs and kind names.
 // Source: lib/document-read-model.ts and app/api/command/route.ts party.create/update.
+import {resolvePartyRole,partyRoles,partyCapabilities,partyGate,canParty} from './party-role.js';
 const text=value=>typeof value==='string'?value.trim():'';
 const sameId=(left,right)=>left!==null&&left!==undefined&&right!==null&&right!==undefined&&String(left)===String(right);
 const partyId=record=>Object.hasOwn(record,'party')?record.party:record.partyId;
 const partyIndexes=new WeakMap(),emptyParties=[];
 const partyOf=(state,record)=>{if(!state||typeof state!=='object')return undefined;const rows=state.parties||emptyParties;let saved=partyIndexes.get(state);if(!saved||saved.rows!==rows||saved.length!==rows.length){saved={rows,length:rows.length,index:new Map(rows.map(p=>[String(p.id),p]))};partyIndexes.set(state,saved)}return saved.index.get(String(partyId(record)))};
 // Native phone parties have `type`; Desktop's pre-role records were suppliers.
-const partyType=party=>Object.hasOwn(party||{},'type')?(party.type==='customer'?'customer':'supplier'):(party?.partyType==='customer'?'customer':'supplier');
+const partyType=resolvePartyRole;
 const sale=['pos.view','pos.edit','pos.delete'];
 const purchase=['purchases.view','purchases.edit','purchases.delete'];
 const expense=['expenses.view','expenses.edit','expenses.delete'];
@@ -33,11 +34,24 @@ function readScope(state,record){
 }
 export function canReadRecord(state,record,can){
  if(!record||typeof record!=='object'||typeof can!=='function')return false;
+ const linked=partyOf(state,record);
+ if(linked&&partyType(linked)==='trader'){
+  if(['party-opening','receive','pay','payment','settlement','offset','return'].includes(record.kind))return canParty('trader','view',can);
+  if(record.kind==='sale')return Boolean(can('records.view')||[...sale,...customer].some(can));
+  if(record.kind==='purchase')return Boolean(can('records.view')||[...purchase,...supplier].some(can));
+ }
  const scope=readScope(state,record);
  return scope.private?Boolean(can('employees.view')):Boolean(can('records.view')||scope.caps.some(cap=>can(cap)));
 }
 /** A capability for the phone's shared action/button gate, including denied actions. */
 export function recordReadCapability(state,record,can){
+ const linked=record&&partyOf(state,record);
+ if(linked&&partyType(linked)==='trader'){
+  if(['party-opening','receive','pay','payment','settlement','offset','return'].includes(record.kind))return partyGate('trader','view');
+  if(['sale','purchase'].includes(record.kind)){
+   const caps=record.kind==='sale'?[...sale,...customer]:[...purchase,...supplier];const own=caps.find(cap=>can?.(cap));return can?.('records.view')?'records.view':own||partyGate('trader','view');
+  }
+ }
  const scope=readScope(state,record);
  if(scope.private)return 'employees.view';
  if(typeof can==='function'){
@@ -55,7 +69,7 @@ export function validatePartyIdentity(state,input={}){
  const type=existing?partyType(existing):text(input.type??input.partyType);
  const name=text(input.name),phone=text(input.phone);
  if(!name)fail('اسم الحساب مطلوب');
- if(!['customer','supplier'].includes(type))fail('نوع الحساب غير صالح');
+ if(!partyRoles.includes(type))fail('نوع الحساب غير صالح');
  if(phone&&(state?.parties||[]).some(party=>!sameId(party.id,existing?.id)&&partyType(party)===type&&party.phone===phone))fail('رقم الهاتف مستخدم لحساب آخر من النوع نفسه',409);
  return {...(existing?{id:existing.id}:{}),name,phone,type};
 }
@@ -67,4 +81,9 @@ export function partyDisplayName(state,record={}){
 }
 
 /** Desktop history route: reports may open linked sources, while worker openings remain private. */
-export function canReadReportSource(state,record,can){return Boolean(record&&typeof can==='function'&&can('reports.view')&&(record.kind!=='employee-opening'||can('employees.view')));}
+export function canReadReportSource(state,record,can){
+ if(!record||typeof can!=='function'||!can('reports.view')||record.kind==='employee-opening'&&!can('employees.view'))return false;
+ const linked=partyOf(state,record);
+ return !(linked&&partyType(linked)==='trader'&&['receive','pay','payment','settlement','offset','party-opening','return'].includes(record.kind))||
+  canParty('trader','view',can);
+}

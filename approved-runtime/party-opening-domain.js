@@ -1,4 +1,5 @@
 import {shopDayAt,cutoffFor} from './shop-day.js';
+import {canParty,partyRoles} from './party-role.js';
 // Accounting contract: offline-conta bdcdf2d, lib/party-opening.ts.
 // Native openings add a signed net contribution; legacy opening baselines are never replayed.
 export const PARTY_OPENING_VERSION=1;
@@ -11,9 +12,9 @@ const uuid=context=>context.uuid?.()||globalThis.crypto.randomUUID();
 const actorOf=context=>typeof context.actor==='function'?context.actor():context.actor;
 export const partyOpeningPermission=()=> 'party.opening.manage';
 
-function permitted(context){
+function permitted(context,role){
  const actor=actorOf(context);
- if(context.can?context.can(partyOpeningPermission()):actor?.role==='owner')return;
+ if(canParty(role,'opening',cap=>context.can?context.can(cap):actor?.role==='owner'))return;
  fail('لا تسمح صلاحيات حسابك بإدارة رصيد بداية الأطراف',403);
 }
 function note(value){
@@ -44,7 +45,7 @@ export function ensurePartyOpeningState(state){
  return false;
 }
 export function partyOpeningNetBalance(party){
- if(!party||!['customer','supplier'].includes(party.type)||!finite(party.balance))fail('رصيد الطرف المسجل غير صالح؛ راجع الحساب قبل تغيير رصيد البداية',409);
+ if(!party||!partyRoles.includes(party.type)||!finite(party.balance))fail('رصيد الطرف المسجل غير صالح؛ راجع الحساب قبل تغيير رصيد البداية',409);
  const net=party.balance*(party.type==='supplier'?-1:1);return net===0?0:net;
 }
 export function partyOpeningNetDelta(record){
@@ -116,14 +117,14 @@ export function partyOpeningPreview(state,input){
  return {party:clone(party),before,delta,after:before+delta,...inputValues};
 }
 export function partyOpeningCommand(state,input,context={}){
- permitted(context);ensurePartyOpeningState(state);
+ ensurePartyOpeningState(state);
  if(!['party-opening.post','party-opening.update','party-opening.void'].includes(input?.type))fail('عملية رصيد البداية غير صالحة');
  // Work on an isolated candidate. Any validation/audit failure leaves the caller intact.
  const candidate=clone(state),now=context.now||new Date().toISOString();date(now,now);
  let record,party,beforeRecord=null,beforeParty,effect,reason;
  if(input.type==='party-opening.post'){
   const saved=values(input),detail=note(input.note),occurredAt=date(input.occurredAt,now);
-  party=owner(candidate,input.partyId);
+  party=owner(candidate,input.partyId);permitted(context,party.type);
   if(party.archived)fail('استعد الطرف المؤرشف قبل إضافة رصيد بداية',409);
   if(activePartyOpening(candidate,party.id))fail('رصيد البداية موجود؛ عدّل مستنده الحالي بدل إضافته مرة أخرى',409);
   const id=context.id??Math.max(100,...candidate.records.map(r=>r.id))+1;
@@ -133,7 +134,7 @@ export function partyOpeningCommand(state,input,context={}){
   if(!input.occurredAt){record.dayCutoff=cutoffFor(state);record.businessDate=record.date=shopDayAt(new Date(now),record.dayCutoff);record.recordedAt=now;}
   candidate.records.unshift(record);
  }else{
-  ({record,party}=original(candidate,input));beforeRecord=clone(record);beforeParty=clone(party);reason=note(input.reason);
+  ({record,party}=original(candidate,input));permitted(context,party.type);beforeRecord=clone(record);beforeParty=clone(party);reason=note(input.reason);
   if(input.type==='party-opening.update'){
    const saved=values(input),detail=input.note===undefined?record.note:note(input.note);
    effect=apply(party,saved.contribution-record.partyOpeningContribution,now);

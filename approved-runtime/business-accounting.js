@@ -22,7 +22,7 @@ export function storedPartyDelta(state,record,partyId){
  if(record.kind==='return')return (record.returnParentKind==='purchase'?1:-1)*(party?.type==='supplier'?-1:1)*Number(record.due||0);
  if(record.kind==='party-opening')return partyOpeningStoredDelta(state,record);
  if(['receive','pay'].includes(record.kind))return (party?.type==='supplier'?(record.kind==='pay'?-1:1):(record.kind==='receive'?-1:1))*record.total;
- if(['sale','purchase'].includes(record.kind))return Number(record.due||0);
+ if(['sale','purchase'].includes(record.kind))return (party?.type==='trader'&&record.kind==='purchase'?-1:1)*Number(record.due||0);
  return 0;
 }
 export function cashDelta(record,accountId){

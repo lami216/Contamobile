@@ -395,7 +395,7 @@ public final class MainActivity extends Activity {
                             if(isDestroyed()||!trusted()||!backupScope.current(page))return;
                             if(login&&answer.has("ticket")){
                                 if(!activityResumed||!activationPage){error(id,"عد إلى شاشة الدخول ثم أعد المحاولة");return;}
-                                startActivity(new Intent(MainActivity.this,UnifiedCloudActivity.class).putExtra("ticket",answer.optString("ticket")));
+                                startActivity(new Intent(MainActivity.this,UnifiedCloudActivity.class).putExtra("ticket",answer.optString("ticket")).putExtra("canonical",answer.optBoolean("canonical")));
                                 UnifiedClient.preferCloud(MainActivity.this,true);
                                 result(id,value("opened",true));return;
                             }

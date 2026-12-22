@@ -53,7 +53,7 @@ export function installExpenseCategoryFeatures(api){
    if(command==='expense-category-new'){if(dirty()){pendingNavigation='new';return show('feature-expense-category-leave')}return load(null)}
    if(command==='expense-category-edit'){if(dirty()){pendingNavigation='edit:'+id;return show('feature-expense-category-leave')}const category=find(id);if(!category)throw Error(text('فئة المصروف غير موجودة'));return load(category)}
    if(command==='expense-category-save'){
-    capture();if(!editor)throw Error(text('عملية فئة المصروف غير صالحة'));
+    capture();if(!editor)throw Error(text('عملية فئة المصروف غير صالحة'));if(state().canonicalCloud)return globalThis.karnaCollectFeatureIntent(editor.id?'expense-category.update':'expense-category.create',editor);
     const {state:next,result,changed}=expenseCategoryCommand(state(),{...editor,type:editor.id?'expense-category.update':'expense-category.create'},{can:api.can,actor:actor()});api.replaceState(next);
     stagedCategory={result,created:!editor.id,changed};if(!changed)group.afterSave();return show('feature-expense-categories');
    }
@@ -61,7 +61,7 @@ export function installExpenseCategoryFeatures(api){
     const category=find(id);if(!category)throw Error(text('فئة المصروف غير موجودة'));pendingDelete={id:category.id,expectedRevision:category.revision??0};return show('feature-expense-category-delete');
    }
    if(command==='expense-category-delete-confirm'){
-    if(!pendingDelete)throw Error(text('فئة المصروف غير موجودة'));
+    if(!pendingDelete)throw Error(text('فئة المصروف غير موجودة'));if(state().canonicalCloud)return globalThis.karnaCollectFeatureIntent('expense-category.delete',pendingDelete);
     const {state:next,changed}=expenseCategoryCommand(state(),{...pendingDelete,type:'expense-category.delete'},{can:api.can,actor:actor()});api.replaceState(next);stagedCategory={deleted:true,changed};if(!changed)group.afterSave();return show('feature-expense-categories');
    }
    if(command==='expense-category-back'){if(dirty()){pendingNavigation='manager';return show('feature-expense-category-leave')}editor=null;return show('feature-expense-categories')}

@@ -138,7 +138,7 @@
      if(result.pending){queueApproval(username,password,result.deviceId);return}
      forgetPending();
      if(result.confirmLocal){
-       const accept=confirm(t('هل توافق على ربط الهاتف بالإدارة والتحقق عبر الإنترنت من ترخيص متجر «','Relier le téléphone à l’administration et vérifier en ligne la licence de « ')+result.name+t('»؟',' » ?'));
+       const accept=confirm((result.localOnly?t('هل توافق على تفعيل الهاتف محليًا دون إرسال بيانات المحل، للمتجر «','Activer ce téléphone en local sans partager les données commerciales de « '):t('هل توافق على ربط الهاتف بالإدارة والتحقق عبر الإنترنت من ترخيص متجر «','Relier le téléphone à l’administration et vérifier en ligne la licence de « '))+result.name+t('»؟',' » ?'));
        result=await call('unified','confirm-local',JSON.stringify({id:result.confirmLocal,accept}));
        if(!accept||result.declined){status.textContent=t('لم يثبت الترخيص.','Licence non installée.');return}
      }
@@ -149,6 +149,7 @@
    }catch(err){
      forgetPending();
      const hint=err.code==='DESKTOP_ONLY'?'Ce magasin est réservé à Windows. Choisissez un compte partagé.':
+       err.code==='LOCAL_ONLY_LICENSE_REQUIRED'?'Demandez au responsable la licence correspondant à ce magasin et à cet appareil.':
        err.code==='RATE_LIMIT'?'Réessayez dans une minute.':'Vérifiez le compte, la connexion et la validation de cet appareil.';
      status.textContent=fr?hint:err.message;
    }finally{

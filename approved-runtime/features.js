@@ -1,3 +1,4 @@
+import {createPartyWithOpening} from './party-create.js';
 import {installShopDay,shopDayAt,cutoffFor,auditDateFields,stampDay} from './shop-day.js';
 import {isStockSettlementDocument,nextStockSettlementSequence} from './stock-settlement.js';
 import {prepareExpenseRecordDateTime} from './expense-date-time.js';
@@ -97,6 +98,7 @@ export function installFeatures(api){
    return render();
   }
   if(await partyOpening.before?.(action))return;
+  if(action==='save-party'&&modal==='party'&&partyType==='trader'){const fields=api.form(),result=createPartyWithOpening(S,{name:fields.name,phone:fields.phone,type:'trader'},{actor:api.actor,can:api.can,now:new Date().toISOString()});api.replaceState(result.state);modal=null;return render()}
   if(action==='post-party'||action==='post-cash'&&['deposit','withdraw','cashtransfer'].includes(modal))movementFormAttempt={actor:api.actor?.id,view,modal,editingId,values:{...api.form()}};
   else{movementFormAttempt=null;movementFormRecovery=null;}
   const voidBeforeState=['confirm-void','save-product'].includes(action)?stockSnapshot(S):null;
@@ -110,7 +112,7 @@ export function installFeatures(api){
   if(chosenWarehouse&&S.warehouseMeta[chosenWarehouse]?.archived&&!(action.startsWith('pos:warehouse-pick:')&&S.records.find(r=>r.id===editingId)?.warehouse===chosenWarehouse))throw Error('اختر مخزنًا فعالًا');
   if(oldRecord?.openingAccountCorrection)requireLatestAccountOpeningCorrection(S,oldRecord);
   const sourced=action.startsWith('source:')?S.records.find(r=>r.id===Number(action.split(':')[1])):null;
-  if(sourced&&(sourced.openingStock||sourced.openingCorrection)){const product=sourced.openingProduct||sourced.lines[0]?.product;editingId=null;return stock.action('opening',String(product));}
+  if(sourced&&(sourced.openingStock||sourced.openingCorrection)){const product=sourced.openingProduct||sourced.lines[0]?.product;editingId=null;await stock.action('opening',String(product));if(S.canonicalCloud&&sourced.openingCorrection){editingId=sourced.id;render()}return;}
   if(sourced?.openingAccountCorrection){requireLatestAccountOpeningCorrection(S,sourced);await admin.action('account-opening',String(sourced.account));editingId=sourced.id;render();return;}
   if(await stock.before(action))return;
   if(action==='post-sale'||action==='post-party'||action==='post-cash'){
@@ -150,5 +152,8 @@ export function installFeatures(api){
   const file=event.target.files[0],actorId=api.actor?.id;if(!api.can('settings.branding.manage'))return;if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024)throw Error('اختر صورة PNG أو JPG أو WebP أصغر من 5 ميغابايت');const bitmap=await createImageBitmap(file),canvas=document.createElement('canvas'),scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();const logo=canvas.toDataURL('image/png');if(logo.length>700000)throw Error('صورة الشعار كبيرة جدًا');if(api.actor?.id!==actorId||view!=='branding'||!api.can('settings.branding.manage'))return;admin.setLogo(logo);
   }catch(e){api.fail(e.message)}});
  const business=installBusinessRuntime(api,{employees,partyOpening,categories});
+ // Read-only semantic drafts for canonical mode; no local ledger mutation.
+ globalThis.karnaCanonicalBranding=()=>admin.canonicalBranding();
+ globalThis.karnaCanonicalPartyIntent=(command)=>command==='confirm'?{archiveId:admin.canonicalPartyArchive()}:partyOpening.canonicalIntent(command);
  return {report,admin,stock,business,async afterSave(){movementFormAttempt=null;movementFormRecovery=null;for(const group of [employees,partyOpening,categories])await group.afterSave?.();stock.afterSave();await importer.afterSave();system.afterSave()},afterFailure(){movementFormRecovery=movementFormAttempt;for(const group of [employees,partyOpening,categories,stock])group.afterFailure?.()}};
 }

@@ -1,3 +1,4 @@
+import {canParty,partyGate,partySupports,partySingular} from './party-role.js';
 import {recordNumber} from './document-presentation.js';
 import {installMovementStatementViews} from './feature-movement-statements.js';
 import {canReadRecord,canReadReportSource,recordReadCapability,validatePartyIdentity,partyDisplayName} from './business-identity.js';
@@ -14,7 +15,7 @@ export function installBusinessRuntime(api,groups){
  const {employees,partyOpening,categories}=groups;
  globalThis.karnaBusiness={
   profit:(state,records)=>{const facts=profitSummary(saleFacts(state,{records}));return facts.costKnown?facts.profit:null},
-  cashAccount,partyName:partyDisplayName,documentNumber:recordNumber,accountOpeningType,accountOpeningLabel,localAccountingDay,
+  cashAccount,partyName:partyDisplayName,partySupports,partySingular,canPartyRole:(type,action)=>canParty(type,action,api.can),documentNumber:recordNumber,accountOpeningType,accountOpeningLabel,localAccountingDay,
   revise:applyRecordRevision,
   unitCost:inventoryUnitCost,
   saleCost:saleLineCost,purchasePrice:suggestedPurchasePrice,stockAfter:stockBalanceAfter,lineTotal:mobileLineTotal,draftLine:invoiceDraftLine,
@@ -59,7 +60,7 @@ export function installBusinessRuntime(api,groups){
  const previousExpense=utility;
  utility=function(){const html=previousExpense();return view==='expenses'?categories.managerButton()+html:html};
  const originalEffect=partyDelta,originalCash=accountDelta;
- partyDelta=function(record,id){return ['party-opening','return','settlement'].includes(record.kind)?storedPartyDelta(S,record,id):originalEffect(record,id)};
+ partyDelta=function(record,id){return ['party-opening','return','settlement','sale','purchase','receive','pay'].includes(record.kind)?storedPartyDelta(S,record,id):originalEffect(record,id)};
  accountDelta=function(record,id){return record.v7Payments||record.kind.startsWith('employee-')||['party-opening','return','settlement'].includes(record.kind)?cashDelta(record,id):originalCash(record,id)};
  documentLabels.return='مرتجع';
  documentLabels.settlement='تسوية يدوية للرصيد';
@@ -92,14 +93,14 @@ export function installBusinessRuntime(api,groups){
   const pieces=action.split(':');const reading=pieces[0]==='explain'&&pieces[1]==='document'?S.records.find(r=>r.id===Number(pieces[2])):pieces[0]==='invoice'||pieces[0]==='source-location'?S.records.find(r=>r.id===Number(pieces[1])):action.startsWith('site:feature:document-')?S.records.find(r=>r.id===selected):null;if(reading){if(pieces[0]!=='source-location'&&api.isReportSource(reading))return 'reports.view';if(pieces[0]==='source-location'&&canReadRecord(S,reading,api.can)&&!reading.kind.startsWith('employee-'))return oldPermission(action);return recordReadCapability(S,reading,api.can);}if(pieces[0]==='explain'&&pieces[1]==='document'&&S.records.find(r=>r.id===Number(pieces[2]))?.kind.startsWith('employee-'))return 'employees.view';if(action.startsWith('site:feature:document-')&&S.records.find(r=>r.id===selected)?.kind.startsWith('employee-'))return 'employees.view';
   const [command,id]=pieces,record=['invoice','source','source-location','void','confirm-void'].includes(command)?S.records.find(r=>r.id===Number(id||selected)):null;
   if(record?.kind.startsWith('employee-'))return ['invoice','source-location'].includes(command)?'employees.view':record.kind==='employee-payment'?'employees.pay':'employees.manage';
-  if(record?.kind==='party-opening'&&['source','void','confirm-void'].includes(command))return 'party.opening.manage';
+  if(record?.kind==='party-opening'&&['source','void','confirm-void'].includes(command))return partyGate(S.parties.find(p=>p.id===record.party)?.type,'opening');
   return oldPermission(action);
  };
  const dispatch=api.engineDispatch;
  api.engineDispatch=async function(action){
   if(/^(go:|back$|accounts-tab:|resource:)/.test(action))clearReportSource();
   if(action.startsWith('invoice:')&&reportSource?.id!==Number(action.split(':')[1]))clearReportSource();
-  if(action==='save-party'||action==='pos:save-party'){const f=api.form(),editing=action==='save-party'&&modal==='partyedit';const identity=validatePartyIdentity(S,{...f,...(editing?{id:selected}:{}),type:action==='pos:save-party'?(saleType==='sale'?'customer':'supplier'):partyType});for(const key of ['name','phone']){const node=document.querySelector('#sheet-form [name='+key+']');if(node)node.value=identity[key];}}
+  if(action==='save-party'||action==='pos:save-party'){const f=api.form(),editing=action==='save-party'&&modal==='partyedit';const identity=validatePartyIdentity(S,{...f,...(editing?{id:selected}:{}),type:action==='pos:save-party'?(saleType==='sale'?'customer':'supplier'):editing?S.parties.find(p=>p.id===selected)?.type:partyType});for(const key of ['name','phone']){const node=document.querySelector('#sheet-form [name='+key+']');if(node)node.value=identity[key];}}
   const [command,id]=action.split(':'),record=S.records.find(r=>r.id===Number(id||selected));
   if(command==='source-location'&&record?.kind.startsWith('employee-')){clearLocatedRecordFocus();return employees.openRecord(record,'source')}
   if(/^(invoice:|go:|back$|accounts-tab:|resource:)/.test(action))employees.clearHighlight();

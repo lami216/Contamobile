@@ -1,5 +1,6 @@
 // Projection for approved installations only. Do not copy raw business or authentication objects.
 import {mobileLineTotal} from './invoice-amount.js';
+import {MobileMirror} from './mirror-backup.js';
 
 const clip=(s,limit=120)=>String(s??'').slice(0,limit);
 const numeric=n=>Number.isFinite(+n)?+n:0;
@@ -79,7 +80,7 @@ function enqueue(tx,link,prev,next,revision){
 }
 export function queueMirror(tx,prev,next,revision){
   const link=binding();
-  if(link&&String(next.originId)===link.local&&enqueue(tx,link,String(prev?.originId)===link.local?prev:null,next,revision)){
+  if(link&&String(next.originId)===link.local&&(typeof link.backups==='function' ? tx.db.name===link.dbName : enqueue(tx,link,String(prev?.originId)===link.local?prev:null,next,revision))){
     // Upload only after the transaction commits. Local accounting never waits for the network.
     tx.addEventListener('complete',()=>watchers.get(tx.db.name)?.kick(),{once:true});
   }
@@ -88,6 +89,13 @@ const watchers=new Map();
 export function startMirror(db){
   const link=binding();if(!link)return;
   const existing=watchers.get(db.name);
+  if(typeof link.backups==='function'){
+    if(existing?.link===link&&existing.db===db)return;
+    existing?.stop();let timer;const controller=new MobileMirror(db,link);
+    const run=()=>{clearTimeout(timer);if(!db.db||binding()!==link){watcher.stop();return;}controller.run().catch(()=>{}).finally(()=>{if(watchers.get(db.name)===watcher)timer=setTimeout(run,30000)});};
+    const watcher={link,db,kick:()=>{if(!controller.flight){clearTimeout(timer);timer=setTimeout(run,1000)}},stop:()=>{clearTimeout(timer);controller.stopped=true;globalThis.removeEventListener?.('online',run);globalThis.removeEventListener?.('alkarna-network-available',run);if(watchers.get(db.name)===watcher)watchers.delete(db.name);if(globalThis.ContaMirrorController===controller)globalThis.ContaMirrorController=null}};
+    watchers.set(db.name,watcher);globalThis.ContaMirrorController=controller;globalThis.addEventListener?.('online',run);globalThis.addEventListener?.('alkarna-network-available',run);run();return;
+  }
   if(existing?.link===link&&existing.db===db)return;
   existing?.stop();
   const key=prefix(link);

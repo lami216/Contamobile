@@ -58,6 +58,8 @@ export function historicalPartyProfit(record){
 }
 export function partyRecordMetric(record,key,type,state){
  if(!effectivePartyRecord(record))return 0;
+ if(key==='sales')return record.kind==='sale'?numeric(record.total):record.kind==='return'&&!supplierReturn(record,state)?-numeric(record.total):0;
+ if(key==='purchases')return record.kind==='purchase'?numeric(record.total):supplierReturn(record,state)?-numeric(record.total):0;
  if(key==='trade')return type==='customer'?(record.kind==='sale'||record.kind==='return'&&!supplierReturn(record,state)?numeric(record.total)*(record.kind==='return'?-1:1):0):record.kind==='purchase'?numeric(record.total):supplierReturn(record,state)?-numeric(record.total):0;
  if(key==='profit')return type==='customer'&&(record.kind==='sale'||record.kind==='return'&&!supplierReturn(record,state))?partyProfitSnapshot(record):0;
  if(key==='invoiceCount')return type==='supplier'&&record.kind==='purchase'?1:0;
@@ -72,8 +74,8 @@ function metricContext(state){
 export function partyFinancialSummary(state,type,partyId=null){
  state=metricContext(state);
  const parties=state.parties.filter(p=>p.type===type&&(partyId===null?!p.archived:p.id===partyId));
- const ids=new Set(parties.map(p=>p.id)),cashIds=new Set(parties.map(p=>String(p.id))),keys=['trade','profit','invoiceCount'];
- const values={trade:0,profit:0,cashIn:0,cashOut:0,invoiceCount:0,receivable:0,payable:0};
+ const ids=new Set(parties.map(p=>p.id)),cashIds=new Set(parties.map(p=>String(p.id))),keys=['trade','profit','invoiceCount','sales','purchases'];
+ const values={trade:0,sales:0,purchases:0,profit:0,cashIn:0,cashOut:0,invoiceCount:0,receivable:0,payable:0};
  for(const party of parties){const net=partyNetBalance(party);values.receivable+=Math.max(0,net);values.payable+=Math.max(0,-net)}
  for(const row of partyCashContributions(state)){if(!cashIds.has(String(row.partyId)))continue;values.cashIn+=row.cashIn;values.cashOut+=row.cashOut;}
  for(const record of state.records){if(!ids.has(record.party)||!effectivePartyRecord(record))continue;for(const key of keys){const value=partyRecordMetric(record,key,type,state);values[key]=value===null||values[key]===null?null:values[key]+value}}

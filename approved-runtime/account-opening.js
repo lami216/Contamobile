@@ -56,7 +56,7 @@ export function createAccountWithOpening(state, fields, now = new Date()) {
     const time = [now.getHours(), now.getMinutes()].map(part => String(part).padStart(2, '0')).join(':');
     state.records.unshift({id: identity, kind: amount > 0 ? 'deposit' : 'withdraw', number: `OPEN-${identity}`,
       title: 'رصيد البداية', account: id, total: Math.abs(amount), paid: Math.abs(amount), due: 0, lines: [],
-      openingAccountInitial: true, date: day, businessDate: day, dayCutoff: cutoffFor(state), time, occurredAt, recordedAt: occurredAt, createdAt: occurredAt, updatedAt: occurredAt,
+      openingAccountInitial: true, operationDateVersion: 1, date: day, businessDate: day, dayCutoff: cutoffFor(state), time, occurredAt, recordedAt: occurredAt, createdAt: occurredAt, updatedAt: occurredAt,
       postingOrder, revision: 0, revisions: []});
   }
   return account;

@@ -38,6 +38,25 @@ function businessEvidence(state){
  return Object.fromEntries(names.filter(name=>state[name]!==undefined).map(name=>[name,strip(state[name])]));
 }
 const stableJson=value=>JSON.stringify((function order(input){return Array.isArray(input)?input.map(order):input&&typeof input==='object'?Object.fromEntries(Object.keys(input).sort().map(name=>[name,order(input[name])])):input})(value));
+/** Emit a pure JSON projection at the exporter boundary, identically for the
+ * browser and the independently re-exporting server. Optional object fields
+ * with no value are absent in JSON. Do not erase null/zero/false/empty strings,
+ * coerce invalid numbers, or turn holes/undefined array elements into null.
+ * The vault's strict schema, safety and canonical hash checks remain intact. */
+function backupWireJson(value,depth=0){
+ if(depth>80)throw Error('Backup JSON exceeds depth limit');
+ if(value===null||typeof value==='string'||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value))return value;
+ if(Array.isArray(value)){
+  const out=[];
+  for(let i=0;i<value.length;i++){if(!Object.hasOwn(value,i)||value[i]===undefined)throw Error('Invalid backup JSON array entry');out.push(backupWireJson(value[i],depth+1));}
+  return out;
+ }
+ if(value&&typeof value==='object'&&[Object.prototype,null].includes(Object.getPrototypeOf(value))){
+  return Object.fromEntries(Object.entries(value).filter(([,item])=>item!==undefined).map(([name,item])=>[name,backupWireJson(item,depth+1)]));
+ }
+ throw Error('Invalid backup JSON value');
+}
+
 function withoutSourceCredentials(value){
  if(Array.isArray(value))return value.map(withoutSourceCredentials);
  if(!value||typeof value!=='object')return value;
@@ -74,7 +93,7 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
  c.productCategories=(state.categories||[]).map(row=>({...retained(row),id:ids.categories.get(key(row.id)),name:row.name}));
  c.expenseCategories=clone(state.expenseCategories||[]).map(row=>({...row,id:key(row.id)}));
  c.employees=clone(state.employees||[]);
- c.parties=state.parties.map(row=>{const net=row.balance*(row.type==='supplier'?-1:1);return {...retained(row),id:ids.parties.get(key(row.id)),name:row.name,phone:row.phone??'',partyType:row.type,receivable:Math.max(net,0),payable:Math.max(-net,0),isArchived:row.archived===true};});
+ c.parties=state.parties.map(row=>{const net=row.balance*(row.type==='supplier'?-1:1);return {...retained(row),id:ids.parties.get(key(row.id)),name:row.name,phone:row.phone??'',partyType:row.type,receivable:Math.max(net,0),payable:Math.max(-net,0),net,isArchived:row.archived===true};});
  c.paymentAccounts=state.accounts.map(row=>{const id=ids.accounts.get(key(row.id));return {...retained(row),id,code:row.code??row.desktop?.code??id,name:row.name,balance:row.balance,openingBalance:row.openingBalance??state.opening.accounts?.[row.id]??0,isActive:row.active!==false,isArchived:row.archived===true,allowNegativeBalance:true};});
  const canonicalAccounts=new Map(c.paymentAccounts.map(row=>[row.id,row]));
  const numberCounts=new Map();for(const r of state.records){const n=key(r.number)||r.kind.toUpperCase()+'-'+r.id;numberCounts.set(n,(numberCounts.get(n)||0)+1);}
@@ -246,7 +265,7 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
  c.accountTransfers=state.records.filter(r=>r.kind==='transfer'&&!r.desktopMovementId).map(r=>{const document=docByRecord.get(key(r.id));return {...clone(r.desktopTransfer||{}),id:key(r.desktopTransferId??r.transferId)||document.id,documentId:document.id,number:document.number,fromAccountId:document.fromAccountId,toAccountId:document.toAccountId,amount:r.total,...note(r),occurredAt:document.occurredAt,status:document.status,revision:document.revision};});
  for(const row of state.desktopAccountTransfers||[]){if(c.accountTransfers.some(t=>t.id===row.id||t.documentId===mapKnown(recordAliases,row.documentId)))continue;c.accountTransfers.push({...clone(row.desktop||row),id:row.id,fromAccountId:alias(accountAliases,row.fromAccountId,'حساب مصدر التحويل'),toAccountId:alias(accountAliases,row.toAccountId,'حساب وجهة التحويل'),documentId:mapKnown(recordAliases,row.documentId)});}
  const mapSnapshot=row=>{if(!row||typeof row!=='object')return row;const out=clone(row);if(row.kind&&Array.isArray(row.lines)){out.id=mapKnown(recordAliases,row.payrollDocumentId??row.id);if(row.paymentMethod!=null)out.paymentMethod=alias(accountAliases,row.paymentMethod,'حساب لقطة التدقيق');if(row.partyId!=null)out.partyId=mapKnown(partyAliases,row.partyId);if(row.parentDocumentId!=null)out.parentDocumentId=mapKnown(recordAliases,row.parentDocumentId);out.lines=row.lines.map(l=>({...clone(l),...(l.productId!=null?{productId:mapKnown(productAliases,l.productId)}:{})}));if(payroll(row))for(const name of documentTransportKeys)delete out[name];}return out;};
- c.auditEvents=(state.auditEvents||[]).map((row,index)=>{const result={...clone(row.desktop||row),...Object.fromEntries(Object.entries(clone(row)).filter(([name])=>!['desktop','importKey','importRevisions'].includes(name))),id:key(row.id)||identity('audit',index)};if(!String(row.action).startsWith('payroll.'))result.entityId=mapKnown(recordAliases,row.entityId);for(const name of ['before','after','beforeDocument','afterDocument'])if(own(result,name))result[name]=mapSnapshot(result[name]);return result;});
+ c.auditEvents=(state.auditEvents||[]).map((row,index)=>{const result={...clone(row.desktop||row),...Object.fromEntries(Object.entries(clone(row)).filter(([name])=>!['desktop','importKey','importRevisions'].includes(name))),id:key(row.id)||identity('audit',index)};if(!String(row.action).startsWith('payroll.')&&result.entityId!==undefined)result.entityId=mapKnown(recordAliases,result.entityId);for(const name of ['before','after','beforeDocument','afterDocument'])if(own(result,name))result[name]=mapSnapshot(result[name]);return result;});
  c.counters=clone(state.counters||[]);for(const kind of ['sale','purchase','expense','stock-settlement']){const id='documentSequence:'+kind,max=Math.max(state.sequences?.[kind]??0,...state.records.filter(r=>kind==='stock-settlement'?r.settlementSequence:r.kind===kind).map(r=>kind==='stock-settlement'?r.settlementSequence??0:r.sequence??0),0);const saved=c.counters.find(row=>row._id===id);if(saved)saved.value=Math.max(saved.value??0,max);else if(max)c.counters.push({_id:id,value:max});}
  c.recurringExpenses=mergeOpaque(sources,'recurringExpenses');c.importMappings=mergeOpaque(sources,'importMappings');
  c.appSettings=withoutSourceCredentials(mergeOpaque(sources.slice(0,1),'appSettings')).filter(row=>!['currency-settings','currency','invoice-branding','mobile-business-origin'].includes(key(row._id??row.id)));
@@ -268,5 +287,5 @@ export function createDesktopBusinessBackup(input,{createdAt=new Date().toISOStr
  for(const name of ['employees','parties','warehouses','products','productCategories','expenseCategories','documents','stockMovements','financialMovements','paymentAccounts','accountTransfers','auditEvents'])unique(c[name],name);
  for(const account of c.paymentAccounts)if(!finite(account.balance))fail('رصيد حساب غير صالح');
  const canonical={format:'conta-backup',schemaVersion:1,createdAt,appVersion:'mobile-business-v1',encoding:'json-v2',collections:c,counts:Object.fromEntries(DESKTOP_BUSINESS_COLLECTIONS.map(name=>[name,c[name].length]))};
- return {format:DESKTOP_BUSINESS_FORMAT,schemaVersion:1,createdAt,source:{application:'alkarna-mobile',featureSchema:4,originId:state.originId,businessOnly:true},backup:canonical};
+ return {format:DESKTOP_BUSINESS_FORMAT,schemaVersion:1,createdAt,source:{application:'alkarna-mobile',featureSchema:4,originId:state.originId,businessOnly:true},backup:backupWireJson(canonical)};
 }
