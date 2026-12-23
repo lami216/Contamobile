@@ -11,14 +11,14 @@
 <button class="primary" id="v7-submit" type="submit">دخول</button>
 </form>
 <button class="privacy-button" type="button" id="v7-cancel" hidden></button>
-<button type="button" class="privacy-button" id="v7-receive"></button><button type="button" class="privacy-button" id="v7-local" hidden></button>
+<button type="button" class="privacy-button" id="v7-local" hidden></button>
 </section></main></div></div><main class="activation" hidden><button type="button" class="privacy-button" id="v7-back"></button><header><img class="mark" src="assets/alkarna-logo.png" alt="" width="44" height="44"><span class="brand">الكرنه</span></header>
 <div class="activation-language" role="group" aria-label="Langue / اللغة"><button type="button" data-language="ar" lang="ar" dir="rtl">العربية</button><button type="button" data-language="fr" lang="fr" dir="ltr">Français</button></div>
 <section class="license-card"><p class="eyebrow" id="eyebrow">ترخيص الجهاز</p><h1 id="title">تفعيل هذا الهاتف</h1><p class="intro" id="intro">اربط هذا الهاتف بالإدارة للتحقق من التفعيل واستلام الموافقة مباشرة.</p>
-<div class="device"><label id="device-label" for="device-code">كود الجهاز</label><output id="device-code" dir="ltr">…</output><button type="button" id="copy-code">نسخ الكود</button></div>
+<div class="device"><label id="device-label" for="device-code">كود الجهاز</label><output id="device-code" dir="ltr">…</output><button type="button" id="copy-code" disabled>نسخ الكود</button></div>
 <div id="license-info" class="license-info" hidden></div><div id="status" role="status" aria-live="polite"></div>
-<details id="manual-activation"><summary id="manual-title">استيراد ترخيص سابق</summary><p id="manual-note">يتطلب التحقق من أي ملف جديد اتصالًا بالإنترنت قبل تثبيته.</p>
+<section id="manual-activation" class="manual-license"><h2 id="manual-title">استيراد الترخيص</h2><p id="manual-note">يتطلب التحقق من أي ملف جديد اتصالًا بالإنترنت قبل تثبيته.</p><div id="manual-consent"></div>
 <label class="file-button" id="file-label"><span id="file-text">اختيار ملف التفعيل</span><input type="file" id="license-file" accept=".alkarna-license,.json,application/json,application/octet-stream"></label><p class="filename" id="filename"></p>
-<details><summary id="paste-title">لصق محتوى ملف الترخيص</summary><label class="sr-only" id="paste-label" for="license-text">محتوى ملف الترخيص</label><textarea id="license-text" dir="ltr" rows="5" maxlength="65536" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea><button id="install-text" type="button">التحقق وتثبيت الترخيص</button></details></details>
+<section id="paste-area" class="license-paste"><h3 id="paste-title">لصق محتوى ملف الترخيص</h3><label class="sr-only" id="paste-label" for="license-text">محتوى ملف الترخيص</label><textarea id="license-text" dir="ltr" rows="5" maxlength="65536" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea><button id="install-text" type="button">التحقق وتثبيت الترخيص</button></section></section>
 <button id="continue" class="continue" type="button" hidden>فتح التطبيق</button><p class="footnote" id="footnote">استلام تفعيل جديد يحتاج الإنترنت. المحاسبة محلية، والتفعيل المحفوظ يبقى بمدته الأصلية دون اتصال.</p>
 <button id="privacy" class="privacy-button" type="button">سياسة الخصوصية</button></section></main><script src="activation.js"></script></body></html>

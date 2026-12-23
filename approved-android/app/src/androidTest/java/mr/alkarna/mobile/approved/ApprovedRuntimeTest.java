@@ -79,6 +79,13 @@ public class ApprovedRuntimeTest {
     @Test public void approvedSellerWorkflowAndColdPersistence() throws Exception {
         activity=ActivityScenario.launch(MainActivity.class);
         until("!!document.querySelector('#device-code')&&document.querySelector('#device-code').textContent.startsWith('AKD-')");
+        if("true".equals(js("NativeHost.v7Configured()"))){
+            until("!document.querySelector('#v7-auth').hidden");
+            assertEquals("false",js("!!document.querySelector('#v7-receive')"));
+            js("(()=>{const form=document.querySelector('#site-auth-form');form.elements.username.value='0000';form.elements.password.value='';form.requestSubmit();return true})()");
+            until("!document.querySelector('main.activation').hidden&&document.querySelector('#file-label').getClientRects().length>0&&document.querySelector('#license-text').getClientRects().length>0");
+            assertEquals("true",js("document.querySelector('[data-online-activation]').hidden&&!document.querySelector('#manual-activation details')"));
+        }
         capture("activation-required");
         until("!!document.querySelector('#online-connect')&&!!document.querySelector('#remote-consent')");
         assertEquals("false",js("!!document.querySelector('#contact-whatsapp')"));
@@ -91,7 +98,10 @@ public class ApprovedRuntimeTest {
         var fixtureService=new DeviceCloudLifecycleTest.FakeService(activationDevice);
         var fixtureClient=new DeviceLifecycleClient(fixtureContext,new DeviceLicense(fixtureContext),fixtureService.issuers,fixtureService);
         activity.onActivity(a->{try{var field=MainActivity.class.getDeclaredField("deviceLifecycle");field.setAccessible(true);field.set(a,fixtureClient);}catch(Exception failure){throw new AssertionError(failure);}});
-        js("document.querySelector('#manual-activation').open=true;document.querySelector('#remote-consent').checked=true;document.querySelector('#license-text').value="+JSONObject.quote(license)+";document.querySelector('#install-text').click();true");
+        until("document.querySelector('#file-label').getClientRects().length>0&&document.querySelector('#license-text').getClientRects().length>0&&!document.querySelector('#install-text').disabled");
+        js("if(!document.querySelector('#remote-consent').checked)document.querySelector('#remote-consent').click();true");
+        assertEquals("true",js("document.querySelector('#remote-consent').checked"));
+        js("document.querySelector('#license-text').value="+JSONObject.quote(license)+";document.querySelector('#install-text').click();true");
         until("!document.querySelector('#continue').hidden");assertEquals("true",js("!document.querySelector('#contact-whatsapp')&&document.querySelector('#status').classList.contains('success')"));capture("activation-valid");
         js("document.querySelector('#continue').click();true");
         until("!!document.querySelector('[data-action=\"site:setup\"]')");

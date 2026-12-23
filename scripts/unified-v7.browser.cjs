@@ -102,12 +102,12 @@ function fixtureAsset(uri){
  await login('0000');await page.waitForSelector('#manual-activation');
  assert(!await page.evaluate(()=>window.commands));
  await page.locator('#remote-consent').check();
- await page.locator('#manual-activation details summary').click();await fill('textarea','bad');await click('#install-text');
+ assert(await page.locator('#file-label').isVisible());assert(await page.locator('#license-text').isVisible());assert.equal(await page.locator('#manual-activation details').count(),0);await fill('textarea','bad');await click('#install-text');
  await page.waitForFunction(()=>document.getElementById('status').textContent==='Invalid');
  assert(await page.locator('#continue').isHidden());await fill('textarea','signed-test');await click('#install-text');await page.waitForSelector('#continue');await photo('offline');
  await click('#v7-back');await login('pending','password');await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('phone-123'));
  await login('cloud','password');await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('السحابية'));
- assert(await page.locator('#v7-receive').isVisible());
+ assert.equal(await page.locator('#v7-receive').count(),0);
  assert(!(await page.locator('#v7-hint').innerText()).includes('تجريبية'));
  await login('waiting','s3cret-synthetic');
  await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('phone-123'));
@@ -124,7 +124,7 @@ function fixtureAsset(uri){
  await click('#v7-auth [data-language=fr]');
  await page.waitForSelector('html[lang=fr] #site-auth-form');
  assert.equal(await page.locator('html').getAttribute('dir'),'ltr');
- assert(await page.locator('#v7-receive').isVisible());
+ assert.equal(await page.locator('#v7-receive').count(),0);
  await login('pending','password');
  await page.waitForFunction(()=>document.getElementById('v7-status').textContent.includes('phone-123'));
  assert.equal(await page.locator('#site-auth-form [name=password]').inputValue(),'');
