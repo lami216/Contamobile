@@ -7,7 +7,7 @@ public final class UnifiedReleaseTest {
     private static final String SITE = "https://www.alkarne.online";
     @Test public void officialIdentityAndEndpoints() {
         assertFalse(BuildConfig.V7_TRIAL);
-        if (!BuildConfig.DEBUG) assertEquals(42, BuildConfig.VERSION_CODE);
+        if (!BuildConfig.DEBUG) assertEquals(43, BuildConfig.VERSION_CODE);
         assertEquals("mr.alkarna.mobile.approved", BuildConfig.APPLICATION_ID);
         assertEquals(SITE, BuildConfig.ALKARNA_V7_ORIGIN);
         assertEquals(SITE, BuildConfig.CONTATOOLS_ORIGIN);
