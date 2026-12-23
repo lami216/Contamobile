@@ -22,7 +22,7 @@ DIGESTS = {
     41: '0d49b0e16ccfe5e19bc72ea15c533556e845a340fbbc13c348ba8e8079b2991a',
     42: '4924212e1482a2235b441e4a57ca3c632b7f7eced20e999033e6111e00d8aa00',
 }
-INPUTS = (17600081563, 'release42-v42-signed-build-inputs-attempt-1', '1116a952316c4609bd817d3bad9b390ebad5866e3acdd6485')
+INPUTS = (17600081563, 'release42-v42-signed-build-inputs-attempt-1', '1116a952316c4609bd817d3bad6e78fcd49e01cdb9b390ebad5866e3acdd6485')
 VERIFIED = (17601307350, 'release42-v42-verified-update', '80c34d08b098271fa4e95ce4b4bb5eb232e45182673512c5812b4fe74f8e3148')
 
 
