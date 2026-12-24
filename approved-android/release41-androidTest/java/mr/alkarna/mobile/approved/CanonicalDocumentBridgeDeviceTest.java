@@ -1,6 +1,7 @@
 package mr.alkarna.mobile.approved;
 
 import android.content.Intent;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -12,7 +13,10 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.Until;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TestWatcher;
+import org.junit.runner.Description;
 import org.junit.runner.RunWith;
 import java.lang.reflect.Field;
 import java.io.ByteArrayInputStream;
@@ -28,6 +32,13 @@ import static org.junit.Assert.*;
  * WebView, with no production client, TLS exception or server-session claim. */
 @RunWith(AndroidJUnit4.class)
 public final class CanonicalDocumentBridgeDeviceTest {
+    // Use the same instrumentation status-stream mechanism as the inherited
+    // native suites. A marker is emitted by JUnit only after the case succeeds,
+    // including every assertion and teardown; stdout is not adb's status stream.
+    @Rule public final TestWatcher executed=new TestWatcher(){
+        @Override protected void succeeded(Description d){stream("CANONICAL BRIDGE CASE PASS "+d.getMethodName());}
+    };
+    private static void stream(String message){Bundle b=new Bundle();b.putString("stream","\n"+message+"\n");InstrumentationRegistry.getInstrumentation().sendStatus(0,b);}
     private static final String SITE="https://www.alkarne.online";
     private static final String PAGE=SITE+"/mobile/android/canonical/canonical.html";
     private static final String WRONG=SITE+"/untrusted-fixture.html";
@@ -83,8 +94,8 @@ public final class CanonicalDocumentBridgeDeviceTest {
                     @Override public void onPageStarted(WebView sender,String url,android.graphics.Bitmap icon){bridge.pageChanged();super.onPageStarted(sender,url,icon);}
                 });
                 a.setContentView(web);
-                System.out.println("PRODUCTION ACTIVITY bridge attached/config verified; DISTINCT offline in-memory fixture WebView installed");
             });
+            stream("PRODUCTION ACTIVITY bridge attached/config verified; DISTINCT offline in-memory fixture WebView installed");
         }
         @Override public void close(){try{scene.onActivity(a->{if(bridge!=null)bridge.close();if(web!=null){web.stopLoading();a.setContentView(new android.widget.FrameLayout(a));web.destroy();}});}finally{scene.close();}}
     }
@@ -127,7 +138,6 @@ public final class CanonicalDocumentBridgeDeviceTest {
             load(scene,CROSS);
             assertEquals("true",js(scene,"typeof window.ContaCloudDocumentBridge==='undefined'"));
         }
-        System.out.println("CANONICAL BRIDGE CASE PASS realWebMessageOriginPathAndMainFrame");
     }
 
     @Test public void realNativeConfirmationAndTransferCancellation()throws Exception{
@@ -146,6 +156,5 @@ public final class CanonicalDocumentBridgeDeviceTest {
             assertNotNull("Native print confirmation",ui.wait(Until.findObject(By.res("android","button2")),10000));
             ui.findObject(By.res("android","button2")).click();reply(scene,"print","!r.ok&&r.reason==='cancelled'");
         }
-        System.out.println("CANONICAL BRIDGE CASE PASS realNativeConfirmationAndTransferCancellation");
     }
 }
