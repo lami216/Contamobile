@@ -3,9 +3,9 @@ package mr.alkarna.mobile.approved;
 /** A one-use ticket is never a query parameter or an arbitrary destination. */
 final class UnifiedRoutes {
     private static final String SITE = BuildConfig.ALKARNA_V7_ORIGIN;
-    // Gate stays false until every original accounting flow has canonical
-    // command parity and the release APK/PWA pass installation tests.
-    static final boolean CANONICAL_CLOUD_READY = false;
+    // Production candidate for canonical contract v1. The release workflow
+    // verifies the actual signed APK; distribution still requires live acceptance.
+    static final boolean CANONICAL_CLOUD_READY = true;
     private static final String CANONICAL_ROOT = "/mobile/android/canonical/";
     private UnifiedRoutes() {}
     static String checkout(String ticket) {
@@ -35,7 +35,7 @@ final class UnifiedRoutes {
                 "/v7/logout".equals(path);
             if (!"GET".equals(method) || !path.startsWith(CANONICAL_ROOT)) return false;
             String relative=path.substring(CANONICAL_ROOT.length());
-            return relative.matches("[a-zA-Z0-9_-]+\\.(js|css)") ||
+            return "manifest.webmanifest".equals(relative) || relative.matches("[a-zA-Z0-9_-]+\\.(js|css)") ||
                 relative.matches("assets/[a-zA-Z0-9_-]+\\.(js|png|ttf|woff2)");
         } catch (RuntimeException invalid) { return false; }
     }

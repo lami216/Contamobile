@@ -19,7 +19,8 @@ prefix='mr.alkarna.mobile.approved.'
 assert len(by_class.get(prefix+'BootstrapOutcomeTest',()))==7
 assert len(by_class.get(prefix+'PhoneEntitlementTest',()))>=8
 assert len(by_class.get(prefix+'StandaloneControlPolicyTest',()))>=8,'New signed policy suite is mandatory'
-assert len(expected)>=40,'Existing JVM coverage cannot be shortened'
+assert len(expected)>=58,'Existing 57 JVM cases plus canonical bridge protocol case are mandatory'
+assert by_class.get(prefix+'CloudDocumentTransferJvmTest')=={'exactProtocolBytesOriginsAndCleanup'},'Canonical transfer protocol case is mandatory'
 files=sorted(directory.glob('TEST-*.xml'));assert files,'Compilation alone is not execution'
 cases=[]
 for filename in files:
